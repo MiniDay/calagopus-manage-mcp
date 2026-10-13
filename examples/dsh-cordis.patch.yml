@@ -1,0 +1,42 @@
+# DeepSeek Harness — MCP registration for calagopus-mcp.
+#
+# Append this entry to your profile patch:
+#     ~/.dsh/profiles/<profile>/cordis.patch.yml
+# then reload the profile (or restart DSH). The tools appear as
+# mcp__calagopus__<tool>, e.g. mcp__calagopus__calagopus_server_status.
+#
+# Set CALAGOPUS_API_KEY in your environment first (setx CALAGOPUS_API_KEY "c7sp_..."),
+# so the secret is never stored in this file.
+
+- insert:
+    - id: mcp-calagopus
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        # Namespace for the tool names. [A-Za-z0-9_-]{1,32}, unique per scope.
+        serverName: calagopus
+        transport: stdio
+        # Absolute path to the executable.
+        command: C:\Tools\calagopus-mcp\calagopus-mcp.exe
+        args: []
+
+        # The child environment is scrubbed of credential-shaped variables, so the
+        # CALAGOPUS_* names must be listed here explicitly.
+        env:
+          CALAGOPUS_URL: https://panel.example.com
+          CALAGOPUS_API_KEY: !!js process.env.CALAGOPUS_API_KEY
+
+          # The only local directories the agent may read and write. Use `;` for several.
+          CALAGOPUS_LOCAL_ROOT: D:\Minecraft
+
+          # Optional conveniences:
+          # CALAGOPUS_DEFAULT_SERVER: Survival
+          # CALAGOPUS_READ_ONLY: 'true'          # hide power, command and upload tools
+          # CALAGOPUS_INSECURE_TLS: 'true'       # accept a self-signed panel certificate
+          # CALAGOPUS_LOG: info
+
+        # Default is 60s. Downloads and uploads of large files need more.
+        toolCallTimeoutMs: 600000
+
+        # Reject activation if the panel cannot be reached, instead of starting
+        # without the tools.
+        failOnStartupError: true

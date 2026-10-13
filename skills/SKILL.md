@@ -1,0 +1,116 @@
+---
+name: calagopus-panel
+description: Use when the user wants to operate a Calagopus game server panel — start, stop or restart a server, send it a console command, check whether it is up, read its logs, browse its files, or move files between this machine and the server — through the mcp__calagopus__* tools. Also use when one of those tools fails and the failure needs interpreting for the user.
+---
+
+# Operating a Calagopus server
+
+Nine `mcp__calagopus__*` tools drive one Calagopus panel over its client API. They own
+power state, the console, logs and files for **one panel**; they do not cover panel
+administration (users, nodes, eggs, backups). For those, point the user at the panel UI.
+
+## Where to start
+
+- **Something failed with an auth or permission error, or you do not know what this key can
+  reach** → `mcp__calagopus__calagopus_panel_info`. It verifies the URL and key and reports
+  the account, the server count and the local file root.
+- **You need to name a server** → `mcp__calagopus__calagopus_list_servers`. Every other tool
+  takes `server`.
+- **Otherwise** → go straight to the tool the request needs.
+
+## Naming the server
+
+`server` accepts the full UUID, the eight-character short id, or the **exact server name**
+(case-insensitive). Names are what users say, so pass the name; a short id is the compact
+one to show back in your reply. An ambiguous name fails with the candidates listed — pick
+one from that error rather than guessing. `CALAGOPUS_DEFAULT_SERVER` may already be set, in
+which case `server` can be omitted.
+
+## Recipes
+
+### Is it up? What is happening?
+
+`mcp__calagopus__calagopus_server_status`. Read `state` and the limits block. This is much
+cheaper than reading logs, so reach for it first and for follow-ups. Done when you can state
+the power state and whether anything is suspended, installing or transferring.
+
+### Restart / stop / start it
+
+`mcp__calagopus__calagopus_server_power` with `action`. The call waits (default 20 s) and
+reports what it observed, so a returned `settled: true` with `state_after: running` means the
+server is genuinely back — you do not need to poll. On `settled: false`, say the transition
+was still in progress and offer to check again; the request was accepted.
+
+### Why did it crash / what did it print?
+
+`mcp__calagopus__calagopus_server_logs` with `lines`. Read from the **end**: the mistake is
+usually in the last few lines (a stack trace, `OutOfMemoryError`, a missing plugin). Quote the
+relevant 3–10 lines rather than the whole tail, and raise `max_chars` only if a `truncated`
+flag says output was cut.
+
+### Send a command and see the answer
+
+`mcp__calagopus__calagopus_server_command` with `read_back_lines` set (e.g. 20). Setting it is
+what makes the reply visible — without it you only know the command was accepted. The server
+must be running; a stopped server accepts the command and prints nothing.
+
+### What files are there?
+
+`mcp__calagopus__calagopus_server_files_tree` with `path` and `depth`. Keep `depth` small
+(2–3) for orientation and descend only where it matters; `truncated: true` or a note about
+unexpanded directories means raise `depth` for one subtree, not for the whole server.
+
+### Move files
+
+Both directions mirror the local/remote structure, like `scp -r`.
+
+1. `mcp__calagopus__calagopus_server_download` or `..._upload` with **`dry_run: true`** first.
+   Show the user the file list it returns when the request is more than a couple of files.
+2. Then repeat the same call without `dry_run`.
+
+Existing files are skipped by default on both sides, and the per-file report says so; add
+`overwrite: true` only when the user asked to replace them. Local paths stay inside the
+sandbox printed by `calagopus_panel_info` — a refusal names the allowed directories, and the
+fix is for the user to widen `CALAGOPUS_LOCAL_ROOT`, never to move the file elsewhere.
+
+## Reading results
+
+Every tool returns readable text plus the same data as structured content.
+
+| Field | Meaning |
+| --- | --- |
+| `settled: false` (power) | The transition was still running at the end of the wait. Not a failure. |
+| `missing_capabilities` (status) | Actions this key cannot perform, each naming the permission it needs. |
+| `truncated: true` (logs, tree) | A limit was hit: `max_chars` for text, `depth`/`max_entries` for the tree. |
+| `notes` (transfers, tree) | Directories that could not be listed, files skipped as symlinks, limits reached. |
+| `[FAIL]` lines in a transfer report | Per-file failures with the reason; other files still transferred. |
+
+## When a tool fails
+
+The message is written to be actionable; pass its cause to the user rather than retrying
+blindly.
+
+| Message mentions | What to tell the user |
+| --- | --- |
+| `CALAGOPUS_API_KEY` / HTTP 401 | The key is wrong, expired, or disabled. Keys are shown once when created; it may need recreating in Account → API Keys. |
+| HTTP 403 with a permission name | The key is valid but lacks that server permission — edit the key and grant it. Name the permission. |
+| HTTP 404 `server not found` | The name or id is wrong, or the key has no access to that server. List the servers and confirm. |
+| HTTP 409 `server is unavailable` | The server is suspended, installing, or transferring; the action is refused until it settles. |
+| HTTP 429 | Rate limited — wait and retry. |
+| `could not reach the Calagopus panel` | The panel URL is wrong or unreachable from this machine. |
+| `outside the allowed area` | Local path sandbox; the user must widen `CALAGOPUS_LOCAL_ROOT`. |
+| `no `server` was given` | No default server is configured; pass `server`. |
+
+## Constraints to respect
+
+- **The key's permissions are the real limit.** A key without `control.stop` cannot stop
+  anything, and the panel refuses it — report that instead of trying another route.
+- **`CALAGOPUS_READ_ONLY` may be on**, in which case the power, command and upload tools are
+  not in the catalogue at all. If they are missing, that is why; the read-only tools still
+  work.
+- **Power actions and uploads change the user's server.** Send a power action or a console
+  command when the request calls for it, and prefer `restart` over `kill`, which can lose
+  unsaved data — mention that when it comes up.
+- **Transfers touch the user's disk.** Keep them inside the sandbox, prefer `dry_run` for
+  anything large, and leave `overwrite` off unless asked.
+- **Never paste the API key into your reply.** Refer to it as "the configured key".

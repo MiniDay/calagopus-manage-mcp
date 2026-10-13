@@ -1,0 +1,61 @@
+[package]
+name = "calagopus-mcp"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Local stdio MCP server for Calagopus game server panels: power control, console commands, status, logs, file browsing and file transfer"
+license = "MIT"
+keywords = ["mcp", "calagopus", "game-server"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "calagopus-mcp"
+path = "src/main.rs"
+
+[dependencies]
+rmcp = { version = "3.5", default-features = false, features = [
+    "server",
+    "macros",
+    "schemars",
+    "transport-io",
+] }
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "io-std",
+    "io-util",
+    "fs",
+    "time",
+    "sync",
+] }
+reqwest = { version = "0.13", default-features = false, features = [
+    "json",
+    "stream",
+    "query",
+    # Panels are almost always behind a reverse proxy (nginx/Caddy/Cloudflare) that
+    # negotiates HTTP/2 over ALPN. Without this feature hyper-util panics with
+    # "http2 feature is not enabled" as soon as the proxy selects h2 — observed against
+    # a real panel on the first live run, which is why this must stay enabled.
+    "http2",
+    "native-tls",
+    "system-proxy",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+anyhow = "1"
+thiserror = "2"
+futures-util = "0.3"
+url = "2"
+percent-encoding = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+axum = "0.8"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

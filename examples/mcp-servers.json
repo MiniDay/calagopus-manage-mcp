@@ -1,0 +1,22 @@
+{
+  "_comment": "Generic MCP client configuration (Claude Code, Cursor, Cline, and anything else that reads an mcpServers block). Replace the paths, URL and key.",
+
+  "mcpServers": {
+    "calagopus": {
+      "command": "C:\\Tools\\calagopus-mcp\\calagopus-mcp.exe",
+      "args": [],
+      "env": {
+        "CALAGOPUS_URL": "https://panel.example.com",
+        "CALAGOPUS_API_KEY": "c7sp_replace_with_your_48_character_key",
+
+        "CALAGOPUS_LOCAL_ROOT": "D:\\Minecraft",
+
+        "CALAGOPUS_DEFAULT_SERVER": "Survival",
+        "CALAGOPUS_TIMEOUT_MS": "30000",
+        "CALAGOPUS_INSECURE_TLS": "false",
+        "CALAGOPUS_READ_ONLY": "false",
+        "CALAGOPUS_LOG": "warn"
+      }
+    }
+  }
+}

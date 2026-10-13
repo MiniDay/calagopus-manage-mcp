@@ -1,0 +1,224 @@
+//! `calagopus-mcp` — a local MCP server for Calagopus game server panels.
+//!
+//! Runs over stdio, so an MCP client launches it as a child process. Because stdout is the
+//! protocol channel, every diagnostic goes to stderr; a stray `println!` would corrupt the
+//! session, so this binary never writes to stdout except for explicit CLI modes
+//! (`--help`, `--version`, `--check`, `--list-tools`).
+
+//! Thin stdio entry point.
+//!
+//! All behaviour lives in the library crate; this file only parses the few CLI flags,
+//! builds the server, and hands it the stdio transport. Keeping it thin is what lets the
+//! integration tests drive the real tool implementations in-process.
+
+use std::process::ExitCode;
+
+use rmcp::{ServiceExt, transport::stdio};
+use tracing_subscriber::EnvFilter;
+
+use calagopus_mcp::config::Config;
+use calagopus_mcp::localfs::LocalSandbox;
+use calagopus_mcp::panel::PanelClient;
+use calagopus_mcp::tools::CalagopusServer;const HELP: &str = "\
+calagopus-mcp — MCP server for Calagopus game server panels (stdio transport)
+
+USAGE:
+    calagopus-mcp                Run as an MCP server on stdio (what an MCP client does)
+    calagopus-mcp --check        Verify the panel URL and API key, then exit
+    calagopus-mcp --list-tools   Print the tool names this build exposes, then exit
+    calagopus-mcp --help         Show this help
+    calagopus-mcp --version      Show the version
+
+REQUIRED ENVIRONMENT:
+    CALAGOPUS_URL             Base URL of your panel, e.g. https://panel.example.com
+    CALAGOPUS_API_KEY         API key from Account -> API Keys
+
+OPTIONAL ENVIRONMENT:
+    CALAGOPUS_DEFAULT_SERVER       Server used when a tool omits `server`
+    CALAGOPUS_LOCAL_ROOT           Directories this tool may read and write, separated by `;`
+                                   (default: the working directory the client launched it in)
+    CALAGOPUS_ALLOW_ANY_LOCAL_PATH Set to true to drop the local path sandbox entirely
+    CALAGOPUS_READ_ONLY            Set to true to expose only the read-only tools
+    CALAGOPUS_TIMEOUT_MS           Per-request timeout (default 30000)
+    CALAGOPUS_CONNECT_TIMEOUT_MS   Connect timeout (default 15000)
+    CALAGOPUS_INSECURE_TLS         Set to true to accept self-signed certificates
+    CALAGOPUS_INLINE_DOWNLOAD_LIMIT_BYTES
+                                   Files up to this size use the single-request download
+                                   path (default 33554432)
+    CALAGOPUS_UPLOAD_CHUNK_BYTES   Resumable upload chunk size (default 8388608)
+    CALAGOPUS_MAX_TRANSFER_FILES   Default cap on files per transfer (default 5000)
+    CALAGOPUS_LOG                  Log level written to stderr (default warn)
+
+The API key needs, per server: control.start, control.stop, control.restart,
+control.console, control.read-console, files.read, files.read-content and files.create.
+Grant only what you want the agent to be able to do.";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--help" | "-h" | "help") => {
+            println!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        Some("--version" | "-V" | "version") => {
+            println!("calagopus-mcp {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Some("--list-tools") => {
+            // A pure diagnostic: it reports what this build registers, so it must work
+            // before any credentials exist. `CALAGOPUS_READ_ONLY` still applies, since it
+            // decides which tools are registered.
+            return list_tools();
+        }
+        _ => {}
+    }
+
+    init_logging();
+
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("calagopus-mcp: configuration error\n\n{message}\n");
+            eprintln!("Run `calagopus-mcp --help` for the full list of environment variables.");
+            return ExitCode::from(2);
+        }
+    };
+
+    let sandbox = match LocalSandbox::new(&config.local_roots, config.allow_any_local_path) {
+        Ok(sandbox) => sandbox,
+        Err(err) => {
+            eprintln!("calagopus-mcp: {err}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let client = match PanelClient::new(&config) {
+        Ok(client) => client,
+        Err(err) => {
+            eprintln!("calagopus-mcp: could not build the HTTP client: {err}");
+            return ExitCode::from(2);
+        }
+    };
+
+    if args.first().map(String::as_str) == Some("--check") {
+        return run_check(&client, &config, &sandbox).await;
+    }
+
+    let server = CalagopusServer::new(client, config, sandbox);
+    tracing::info!(
+        tools = ?server.tool_names(),
+        "starting calagopus-mcp on stdio"
+    );
+
+    match server.serve(stdio()).await {
+        Ok(service) => {
+            if let Err(err) = service.waiting().await {
+                eprintln!("calagopus-mcp: session ended with an error: {err}");
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("calagopus-mcp: could not start the MCP session: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--list-tools`: print the tool names this build registers.
+fn list_tools() -> ExitCode {
+    let config = Config::placeholder();
+    let sandbox = match LocalSandbox::new(&config.local_roots, config.allow_any_local_path) {
+        Ok(sandbox) => sandbox,
+        Err(err) => {
+            eprintln!("calagopus-mcp: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    let client = match PanelClient::new(&config) {
+        Ok(client) => client,
+        Err(err) => {
+            eprintln!("calagopus-mcp: could not build the HTTP client: {err}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let server = CalagopusServer::new(client, config, sandbox);
+    for name in server.tool_names() {
+        println!("{name}");
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--check`: talk to the panel once so a misconfiguration is obvious before an agent
+/// tries to use the tools.
+async fn run_check(client: &PanelClient, config: &Config, sandbox: &LocalSandbox) -> ExitCode {
+    println!("panel URL      {}", config.panel_url);
+    println!("api key        {}", config.key_hint());
+    if !config.key_looks_valid() {
+        println!(
+            "               note: a Calagopus key is 48 characters starting with `c7sp_`; \
+             this one does not match, so double-check it was pasted in full"
+        );
+    }
+    println!("local root     {}", sandbox.describe());
+    println!(
+        "write tools    {}",
+        if config.read_only {
+            "disabled (CALAGOPUS_READ_ONLY)"
+        } else {
+            "enabled"
+        }
+    );
+    if let Some(default) = &config.default_server {
+        println!("default server {default}");
+    }
+    println!();
+
+    match client.account().await {
+        Ok(account) => {
+            println!(
+                "OK  authenticated as {} <{}>{}",
+                account.username,
+                account.email,
+                if account.admin { " [administrator]" } else { "" }
+            );
+        }
+        Err(err) => {
+            eprintln!("FAILED  {err}");
+            return ExitCode::FAILURE;
+        }
+    }
+
+    match client.list_servers(None, 1, 5).await {
+        Ok(page) => {
+            println!("OK  {} server(s) visible to this key", page.total);
+            for server in page.data.iter().take(5) {
+                println!(
+                    "      - {} ({})  node={}",
+                    server.name, server.uuid_short, server.node_name
+                );
+            }
+        }
+        Err(err) => {
+            eprintln!("WARN  the key cannot list servers: {err}");
+        }
+    }
+
+    ExitCode::SUCCESS
+}
+
+fn init_logging() {
+    // Diagnostics must never reach stdout — that stream carries the MCP protocol.
+    let filter = std::env::var("CALAGOPUS_LOG")
+        .or_else(|_| std::env::var("RUST_LOG"))
+        .unwrap_or_else(|_| "warn".to_string());
+
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::new(filter))
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .try_init();
+}
