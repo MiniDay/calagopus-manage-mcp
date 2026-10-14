@@ -1,0 +1,19 @@
+# Rust build output
+/target
+
+# Release executable staged for distribution (see "Building from source" in the README)
+/dist
+
+# Scratch directories the smoke test creates when --local-root points outside target/
+/calagopus-mcp-smoke-*
+
+# Machine-local cargo configuration, e.g. pointing at scripts/crates-mirror.mjs
+/.cargo/
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*.rs.bk
+.idea/
+.vscode/
