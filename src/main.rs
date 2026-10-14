@@ -19,7 +19,8 @@ use tracing_subscriber::EnvFilter;
 use calagopus_mcp::config::Config;
 use calagopus_mcp::localfs::LocalSandbox;
 use calagopus_mcp::panel::PanelClient;
-use calagopus_mcp::tools::CalagopusServer;const HELP: &str = "\
+use calagopus_mcp::tools::CalagopusServer;
+const HELP: &str = "\
 calagopus-mcp — MCP server for Calagopus game server panels (stdio transport)
 
 USAGE:
@@ -38,7 +39,9 @@ REQUIRED ENVIRONMENT:
 OPTIONAL ENVIRONMENT:
     CALAGOPUS_DEFAULT_SERVER       Server used when a tool omits `server`
     CALAGOPUS_LOCAL_ROOT           Directories this tool may read and write, separated by `;`
-                                   (default: the working directory the client launched it in)
+                                   (default: the working directory the client launched it in).
+                                   A leading `~` is expanded. Set it explicitly when moving
+                                   this server between MCP clients.
     CALAGOPUS_ALLOW_ANY_LOCAL_PATH Set to true to drop the local path sandbox entirely
     CALAGOPUS_READ_ONLY            Set to true to expose only the read-only tools
     CALAGOPUS_SKIP_STARTUP_CHECK   Set to true to start even when the panel is unreachable
@@ -210,7 +213,11 @@ async fn run_check(client: &PanelClient, config: &Config, sandbox: &LocalSandbox
                 "OK  authenticated as {} <{}>{}",
                 account.username,
                 account.email,
-                if account.admin { " [administrator]" } else { "" }
+                if account.admin {
+                    " [administrator]"
+                } else {
+                    ""
+                }
             );
         }
         Err(err) => {

@@ -3,7 +3,7 @@
 //! Everything the server needs is supplied through the MCP client's `env` block, so a
 //! user only has to paste a panel URL and an API key to get a working tool.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Default per-request timeout for panel API calls.
@@ -45,12 +45,20 @@ pub struct Config {
 impl Config {
     /// Read configuration from the process environment.
     pub fn from_env() -> Result<Self, String> {
-        let raw_url = env_var("CALAGOPUS_URL")
-            .ok_or_else(|| missing("CALAGOPUS_URL", "the panel's base URL, e.g. https://panel.example.com"))?;
+        let raw_url = env_var("CALAGOPUS_URL").ok_or_else(|| {
+            missing(
+                "CALAGOPUS_URL",
+                "the panel's base URL, e.g. https://panel.example.com",
+            )
+        })?;
         let panel_url = normalize_panel_url(&raw_url)?;
 
-        let api_key = env_var("CALAGOPUS_API_KEY")
-            .ok_or_else(|| missing("CALAGOPUS_API_KEY", "an API key created in Account → API Keys"))?;
+        let api_key = env_var("CALAGOPUS_API_KEY").ok_or_else(|| {
+            missing(
+                "CALAGOPUS_API_KEY",
+                "an API key created in Account → API Keys",
+            )
+        })?;
         if api_key.len() < 8 {
             return Err(format!(
                 "CALAGOPUS_API_KEY looks too short ({} characters). A Calagopus key is 48 characters \
@@ -60,7 +68,7 @@ impl Config {
         }
 
         let local_roots = match env_var("CALAGOPUS_LOCAL_ROOT") {
-            Some(value) => parse_roots(&value),
+            Some(value) => parse_roots(&value)?,
             None => vec![std::env::current_dir().map_err(|e| {
                 format!("could not determine the working directory for the local-file sandbox: {e}")
             })?],
@@ -74,7 +82,9 @@ impl Config {
         Ok(Config {
             panel_url,
             api_key,
-            timeout: Duration::from_millis(env_u64("CALAGOPUS_TIMEOUT_MS", DEFAULT_TIMEOUT_MS).max(1_000)),
+            timeout: Duration::from_millis(
+                env_u64("CALAGOPUS_TIMEOUT_MS", DEFAULT_TIMEOUT_MS).max(1_000),
+            ),
             connect_timeout: Duration::from_millis(
                 env_u64("CALAGOPUS_CONNECT_TIMEOUT_MS", 15_000).max(1_000),
             ),
@@ -133,7 +143,9 @@ impl Config {
 }
 
 fn missing(name: &str, what: &str) -> String {
-    format!("{name} is not set. Set it to {what}, in the `env` block of your MCP server configuration.")
+    format!(
+        "{name} is not set. Set it to {what}, in the `env` block of your MCP server configuration."
+    )
 }
 
 fn env_var(name: &str) -> Option<String> {
@@ -167,13 +179,48 @@ fn env_u64(name: &str, default: u64) -> u64 {
     }
 }
 
-fn parse_roots(value: &str) -> Vec<PathBuf> {
+/// Split `CALAGOPUS_LOCAL_ROOT` into roots, expanding a leading `~`.
+fn parse_roots(value: &str) -> Result<Vec<PathBuf>, String> {
+    let home = home_dir();
     value
         .split(';')
         .map(str::trim)
         .filter(|part| !part.is_empty())
-        .map(PathBuf::from)
+        .map(|part| expand_root(part, home.as_deref()))
         .collect()
+}
+
+/// Expand a leading `~` in one configured root.
+///
+/// Without this, `~/Minecraft` stays a *relative* path, and because the sandbox creates a
+/// root that does not exist yet it would silently make a directory literally called `~` —
+/// a wrong answer instead of an error. Only `~` and `~/…` are expanded; `~user` is left
+/// alone because another user's home cannot be resolved portably.
+fn expand_root(part: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+    let Some(rest) = part.strip_prefix('~') else {
+        return Ok(PathBuf::from(part));
+    };
+    if !(rest.is_empty() || rest.starts_with('/') || rest.starts_with('\\')) {
+        return Ok(PathBuf::from(part));
+    }
+
+    let home = home.ok_or_else(|| {
+        format!(
+            "CALAGOPUS_LOCAL_ROOT contains `{part}`, but neither HOME nor USERPROFILE is set, \
+             so `~` cannot be expanded. Use an absolute path instead."
+        )
+    })?;
+    let remainder = rest.trim_start_matches(['/', '\\']);
+    if remainder.is_empty() {
+        return Ok(home.to_path_buf());
+    }
+    Ok(home.join(remainder))
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
 }
 
 /// Normalize a user-supplied panel URL.
@@ -258,7 +305,50 @@ mod tests {
 
     #[test]
     fn parses_multiple_roots() {
-        let roots = parse_roots("Z:\\a ; D:\\b;;");
+        let roots = parse_roots("Z:\\a ; D:\\b;;").unwrap();
         assert_eq!(roots.len(), 2);
+    }
+
+    #[test]
+    fn expands_a_leading_tilde() {
+        let home = Path::new("/home/u");
+
+        assert_eq!(
+            expand_root("~/Minecraft", Some(home)).unwrap(),
+            PathBuf::from("/home/u/Minecraft")
+        );
+        assert_eq!(
+            expand_root("~", Some(home)).unwrap(),
+            PathBuf::from("/home/u")
+        );
+        assert_eq!(
+            expand_root("~/a/b", Some(home)).unwrap(),
+            PathBuf::from("/home/u/a/b")
+        );
+        // Everything else is taken literally.
+        assert_eq!(
+            expand_root("/abs/path", Some(home)).unwrap(),
+            PathBuf::from("/abs/path")
+        );
+        assert_eq!(
+            expand_root("relative/dir", Some(home)).unwrap(),
+            PathBuf::from("relative/dir")
+        );
+        assert_eq!(
+            expand_root("~someone/x", Some(home)).unwrap(),
+            PathBuf::from("~someone/x")
+        );
+    }
+
+    /// An unexpandable `~` must be an error, never a directory literally named `~`.
+    #[test]
+    fn refuses_to_expand_a_tilde_without_a_home() {
+        let error = expand_root("~/Minecraft", None).unwrap_err();
+        assert!(error.contains("HOME"), "{error}");
+        // A root that does not use `~` is unaffected by the missing home.
+        assert_eq!(
+            expand_root("/abs/path", None).unwrap(),
+            PathBuf::from("/abs/path")
+        );
     }
 }
