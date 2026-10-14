@@ -31,6 +31,8 @@ USAGE:
 
 REQUIRED ENVIRONMENT:
     CALAGOPUS_URL             Base URL of your panel, e.g. https://panel.example.com
+                              (include the scheme; an http:// URL that redirects to https
+                              is rejected, because credentials are not resent across it)
     CALAGOPUS_API_KEY         API key from Account -> API Keys
 
 OPTIONAL ENVIRONMENT:
@@ -39,6 +41,7 @@ OPTIONAL ENVIRONMENT:
                                    (default: the working directory the client launched it in)
     CALAGOPUS_ALLOW_ANY_LOCAL_PATH Set to true to drop the local path sandbox entirely
     CALAGOPUS_READ_ONLY            Set to true to expose only the read-only tools
+    CALAGOPUS_SKIP_STARTUP_CHECK   Set to true to start even when the panel is unreachable
     CALAGOPUS_TIMEOUT_MS           Per-request timeout (default 30000)
     CALAGOPUS_CONNECT_TIMEOUT_MS   Connect timeout (default 15000)
     CALAGOPUS_INSECURE_TLS         Set to true to accept self-signed certificates
@@ -51,7 +54,10 @@ OPTIONAL ENVIRONMENT:
 
 The API key needs, per server: control.start, control.stop, control.restart,
 control.console, control.read-console, files.read, files.read-content and files.create.
-Grant only what you want the agent to be able to do.";
+Grant only what you want the agent to be able to do.
+
+Unless CALAGOPUS_SKIP_STARTUP_CHECK is set, the panel URL and API key are verified at
+startup and the process exits with code 2 when the panel cannot be used.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -103,6 +109,28 @@ async fn main() -> ExitCode {
 
     if args.first().map(String::as_str) == Some("--check") {
         return run_check(&client, &config, &sandbox).await;
+    }
+
+    // Verify the panel before opening the MCP session, so a wrong URL, an unreachable
+    // panel or a refused key fails the process (exit 2) instead of surfacing on the
+    // agent's first tool call. `CALAGOPUS_SKIP_STARTUP_CHECK=true` opts out.
+    if config.verify_on_startup {
+        match client.account().await {
+            Ok(account) => {
+                tracing::info!(user = %account.username, "panel reachable; API key accepted");
+                if let Err(err) = client.list_servers(None, 1, 1).await {
+                    tracing::warn!("the API key cannot list servers: {err}");
+                }
+            }
+            Err(err) => {
+                eprintln!("calagopus-mcp: cannot use the Calagopus panel\n\n{err}\n");
+                eprintln!(
+                    "Fix CALAGOPUS_URL / CALAGOPUS_API_KEY, or set \
+                     CALAGOPUS_SKIP_STARTUP_CHECK=true to start without verifying."
+                );
+                return ExitCode::from(2);
+            }
+        }
     }
 
     let server = CalagopusServer::new(client, config, sandbox);

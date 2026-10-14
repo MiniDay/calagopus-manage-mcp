@@ -30,6 +30,8 @@ pub struct Config {
     pub allow_any_local_path: bool,
     /// Only register read-only tools.
     pub read_only: bool,
+    /// Verify that the panel is reachable and the key is accepted before serving.
+    pub verify_on_startup: bool,
     /// Server used when a tool call omits `server`.
     pub default_server: Option<String>,
     /// Size threshold for the inline download path.
@@ -80,6 +82,7 @@ impl Config {
             local_roots,
             allow_any_local_path: env_bool("CALAGOPUS_ALLOW_ANY_LOCAL_PATH", false),
             read_only: env_bool("CALAGOPUS_READ_ONLY", false),
+            verify_on_startup: !env_bool("CALAGOPUS_SKIP_STARTUP_CHECK", false),
             default_server,
             inline_download_limit: env_u64(
                 "CALAGOPUS_INLINE_DOWNLOAD_LIMIT_BYTES",
@@ -120,6 +123,7 @@ impl Config {
             local_roots: vec![cwd],
             allow_any_local_path: false,
             read_only: env_bool("CALAGOPUS_READ_ONLY", false),
+            verify_on_startup: true,
             default_server: env_var("CALAGOPUS_DEFAULT_SERVER"),
             inline_download_limit: DEFAULT_INLINE_DOWNLOAD_LIMIT,
             max_transfer_files: 5_000,

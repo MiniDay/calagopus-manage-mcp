@@ -142,6 +142,7 @@ transfers. Nothing is written and no power action is sent in that mode.
 | `CALAGOPUS_ALLOW_ANY_LOCAL_PATH` | `false` | Drops the local path sandbox entirely. Only for a machine you fully trust the agent on. |
 | `CALAGOPUS_DEFAULT_SERVER` | – | Server used when a tool call omits `server`. |
 | `CALAGOPUS_READ_ONLY` | `false` | Hides `calagopus_server_power`, `calagopus_server_command` and `calagopus_server_upload`, so the agent cannot change anything. |
+| `CALAGOPUS_SKIP_STARTUP_CHECK` | `false` | Start even when the panel cannot be reached or the key is refused. By default startup verifies the panel and exits with an error instead. |
 | `CALAGOPUS_TIMEOUT_MS` | `30000` | Per-request timeout for ordinary API calls. |
 | `CALAGOPUS_CONNECT_TIMEOUT_MS` | `15000` | Connection timeout; also the inactivity limit on a stalled transfer. |
 | `CALAGOPUS_INSECURE_TLS` | `false` | Accept self-signed or otherwise invalid certificates. |
@@ -151,6 +152,12 @@ transfers. Nothing is written and no power action is sent in that mode.
 | `CALAGOPUS_LOG` | `warn` | Log level written to **stderr** (stdout carries the protocol). |
 
 ## Behaviour worth knowing
+* **Startup is verified.** Before it serves a session the server calls the panel's account
+  endpoint, so an unreachable panel or a refused key aborts with exit code 2 and an
+  explanation, instead of surfacing on the agent's first tool call. A panel URL that
+  redirects — typically `http://` behind a proxy that upgrades to `https://` — is reported
+  by name, because credentials are not resent across a redirect. `CALAGOPUS_SKIP_STARTUP_CHECK=true`
+  opts out.
 * **`server` accepts a name.** Full UUID, eight-character short id, or the exact server name
   (case-insensitive) all work. `calagopus_list_servers` shows the candidates, and an
   ambiguous name produces an error listing them.
@@ -204,6 +211,8 @@ the key only the permissions you want an agent to hold.
 | Symptom | Cause and fix |
 | --- | --- |
 | `CALAGOPUS_API_KEY is not set` (exit 2) | The `env` block did not reach the process. In DSH, the child environment is scrubbed of credential-shaped variables, so `CALAGOPUS_*` must be listed explicitly under `config.env`. |
+| `cannot use the Calagopus panel` (exit 2) | Startup verification failed; the message names the cause (unreachable, refused key, redirect). Fix the URL/key, or set `CALAGOPUS_SKIP_STARTUP_CHECK=true` to start anyway. |
+| A 401 that mentions a redirect | `CALAGOPUS_URL` redirects (usually `http://` upgrading to `https://`) and the Authorization header was dropped on the way; set `CALAGOPUS_URL` to the redirect target, including its scheme. |
 | HTTP 401 | Key is wrong, expired, or disabled. Keys are shown once; recreate if unsure. `--check` prints the first characters so you can compare. |
 | HTTP 403 naming a permission | The key is valid but lacks that server permission. Edit the key and grant it. |
 | HTTP 404 `server not found` | Wrong UUID/name, or the key has no access to that server. |

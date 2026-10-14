@@ -955,6 +955,7 @@ fn test_config(
         local_roots: vec![root],
         allow_any_local_path: false,
         read_only,
+        verify_on_startup: true,
         default_server: default_server.map(str::to_string),
         // Small limits on purpose: >16 bytes forces the signed-URL download path, and
         // >8 bytes forces multi-chunk uploads.
@@ -1048,6 +1049,63 @@ async fn a_wrong_api_key_is_reported_as_an_authentication_failure() {
     );
 }
 
+/// A panel URL that redirects makes reqwest drop the `Authorization` header, so the panel
+/// answers 401 even though the key is fine. The error must name the redirect rather than
+/// blaming the key — the mistake that produced the misleading 401 in production.
+#[tokio::test]
+async fn a_redirect_is_reported_as_a_redirect_not_a_wrong_key() {
+    // The redirect target refuses the now-unauthenticated request.
+    let target = Router::new().fallback(|| async {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "errors": ["missing authorization"] })),
+        )
+    });
+    let target_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_base = format!("http://{}", target_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(target_listener, target).await;
+    });
+
+    // A different port is a different origin, so reqwest strips the header — the same thing
+    // an http -> https upgrade behind a reverse proxy does in production.
+    let location = format!("{target_base}/api/client/account");
+    let entry = Router::new().fallback(move || {
+        let location = location.clone();
+        async move {
+            Response::builder()
+                .status(StatusCode::PERMANENT_REDIRECT)
+                .header(header::LOCATION, location)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        }
+    });
+    let entry_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let entry_base = format!("http://{}", entry_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(entry_listener, entry).await;
+    });
+
+    let config = test_config(&entry_base, scratch_dir("redirect"), false, None);
+    let client = PanelClient::new(&config).unwrap();
+
+    let message = client.account().await.unwrap_err().to_string();
+    assert!(
+        message.contains("redirected"),
+        "the error should explain the redirect:\n{message}"
+    );
+    assert!(
+        message.contains(&target_base),
+        "the error should name the redirect target:\n{message}"
+    );
+    assert!(
+        !message.contains("Check CALAGOPUS_API_KEY"),
+        "the error must not blame the key:\n{message}"
+    );
+}
+
+/// The redirect explanation is only for a genuine failure; a redirect that still succeeds
+/// (same origin, so the header survives) must not be reported as a problem.
 #[tokio::test]
 async fn lists_servers_and_resolves_them_by_name() {
     let harness = Harness::start(&[], &["/"]).await;
