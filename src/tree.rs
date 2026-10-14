@@ -113,7 +113,8 @@ pub async fn build(
             Ok(entries) => entries,
             Err(err) if index == 0 => return Err(err),
             Err(err) => {
-                tree.notes.push(format!("could not list {directory}: {err}"));
+                tree.notes
+                    .push(format!("could not list {directory}: {err}"));
                 continue;
             }
         };

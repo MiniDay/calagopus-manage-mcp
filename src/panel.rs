@@ -170,7 +170,10 @@ impl PanelClient {
         if let Some(search) = search {
             request = request.query(&[("search", search)]);
         }
-        let response = request.send().await.map_err(|e| transport_error(&self.base, e))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
         let envelope: ServersEnvelope = self.decode(response, Some("servers.read")).await?;
         Ok(envelope.servers)
     }
@@ -243,7 +246,8 @@ impl PanelClient {
             .send()
             .await
             .map_err(|e| transport_error(&self.base, e))?;
-        let response = map_status(self.base.clone(), response, Some("control.read-console")).await?;
+        let response =
+            map_status(self.base.clone(), response, Some("control.read-console")).await?;
         let text = response.text().await.map_err(|e| PanelError::Malformed {
             detail: format!("could not read the log response body ({e})"),
         })?;
@@ -277,7 +281,12 @@ impl PanelClient {
     }
 
     /// Stat entries inside `root`.
-    pub async fn stat(&self, server: &str, root: &str, names: &[String]) -> Result<Vec<DirectoryEntry>> {
+    pub async fn stat(
+        &self,
+        server: &str,
+        root: &str,
+        names: &[String],
+    ) -> Result<Vec<DirectoryEntry>> {
         let response = self
             .request(Method::POST, &format!("/servers/{server}/files/stat"))
             .json(&StatPayload { root, files: names })
@@ -291,7 +300,10 @@ impl PanelClient {
     /// Create a directory inside `root`.
     pub async fn create_directory(&self, server: &str, root: &str, name: &str) -> Result<()> {
         let response = self
-            .request(Method::POST, &format!("/servers/{server}/files/create-directory"))
+            .request(
+                Method::POST,
+                &format!("/servers/{server}/files/create-directory"),
+            )
             .json(&CreateDirectoryPayload { root, name })
             .send()
             .await
@@ -360,12 +372,15 @@ impl PanelClient {
     /// A daemon that does not implement `HEAD` (or has no partial file yet) is treated as
     /// "start from zero", which is the correct behaviour for a fresh upload.
     pub async fn upload_offset(&self, url: &str) -> Result<u64> {
-        let response = self.stream_http.head(url).send().await.map_err(|e| {
-            PanelError::Transport {
-                url: url.to_string(),
-                detail: e.to_string(),
-            }
-        })?;
+        let response =
+            self.stream_http
+                .head(url)
+                .send()
+                .await
+                .map_err(|e| PanelError::Transport {
+                    url: url.to_string(),
+                    detail: e.to_string(),
+                })?;
         if !response.status().is_success() {
             return Ok(0);
         }
@@ -397,9 +412,11 @@ impl PanelClient {
             request = request.header("Upload-Complete", "?1");
         }
 
-        let response = request.body(body).send().await.map_err(|e| {
-            transport_error(url, e)
-        })?;
+        let response = request
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| transport_error(url, e))?;
 
         let status = response.status();
         let next_offset = response
@@ -413,7 +430,9 @@ impl PanelClient {
             return Ok(PatchOutcome::TokenExpired);
         }
         if status == StatusCode::CONFLICT {
-            return Ok(PatchOutcome::Conflict { offset: next_offset });
+            return Ok(PatchOutcome::Conflict {
+                offset: next_offset,
+            });
         }
         if status.is_success() {
             return Ok(PatchOutcome::Accepted);
@@ -585,9 +604,11 @@ pub async fn write_body_to_path(response: Response, path: &std::path::Path) -> R
             })?;
     }
 
-    let file = tokio::fs::File::create(path).await.map_err(|e| PanelError::Local {
-        detail: format!("could not create {}: {e}", path.display()),
-    })?;
+    let file = tokio::fs::File::create(path)
+        .await
+        .map_err(|e| PanelError::Local {
+            detail: format!("could not create {}: {e}", path.display()),
+        })?;
     let mut writer = tokio::io::BufWriter::new(file);
 
     let mut stream = response.bytes_stream();

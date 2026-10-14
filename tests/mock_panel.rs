@@ -173,7 +173,10 @@ fn mock_router(state: Arc<MockState>) -> Router {
             "/api/client/servers/{server}/files/download",
             get(files_download),
         )
-        .route("/api/client/servers/{server}/files/upload", get(files_upload))
+        .route(
+            "/api/client/servers/{server}/files/upload",
+            get(files_upload),
+        )
         .route(
             "/api/client/servers/{server}/files/contents",
             get(files_contents),
@@ -186,11 +189,7 @@ fn mock_router(state: Arc<MockState>) -> Router {
         .with_state(state)
 }
 
-async fn account(
-    State(state): State<Arc<MockState>>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
+async fn account(State(state): State<Arc<MockState>>, headers: HeaderMap, uri: Uri) -> Response {
     state.record("GET", &uri);
     if let Some(response) = check_auth(&headers) {
         return response;
@@ -305,11 +304,7 @@ async fn get_server(
     Json(json!({ "server": server_json() })).into_response()
 }
 
-async fn resources(
-    State(state): State<Arc<MockState>>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
+async fn resources(State(state): State<Arc<MockState>>, headers: HeaderMap, uri: Uri) -> Response {
     state.record("GET", &uri);
     if let Some(response) = check_auth(&headers) {
         return response;
@@ -365,7 +360,11 @@ async fn power(
             "you do not have permission to perform this action",
         );
     }
-    state.power_actions.lock().unwrap().push(body.action.clone());
+    state
+        .power_actions
+        .lock()
+        .unwrap()
+        .push(body.action.clone());
 
     // A panel that accepted the request but never updates the state: the wait loop must give
     // up at its deadline and say so rather than reporting a success it cannot see.
@@ -613,7 +612,11 @@ async fn files_list(
     let entries = children_of(&state, &directory);
     let total = entries.len() as i64;
     let start = ((page - 1) * per_page).max(0) as usize;
-    let data: Vec<Value> = entries.into_iter().skip(start).take(per_page as usize).collect();
+    let data: Vec<Value> = entries
+        .into_iter()
+        .skip(start)
+        .take(per_page as usize)
+        .collect();
 
     Json(json!({
         "is_filesystem_primary": true,
@@ -948,8 +951,6 @@ impl Harness {
             root,
         }
     }
-
-
 }
 
 impl Drop for Harness {
@@ -969,12 +970,7 @@ async fn serve(state: Arc<MockState>) -> String {
     base
 }
 
-fn test_config(
-    base: &str,
-    root: PathBuf,
-    read_only: bool,
-    default_server: Option<&str>,
-) -> Config {
+fn test_config(base: &str, root: PathBuf, read_only: bool, default_server: Option<&str>) -> Config {
     Config {
         panel_url: base.to_string(),
         api_key: API_KEY.to_string(),
@@ -1218,7 +1214,10 @@ async fn status_reports_live_usage() {
     assert!(text.contains("running"), "missing state:\n{text}");
     assert!(text.contains("memory"), "missing memory:\n{text}");
     assert!(text.contains("MiB"), "missing usage:\n{text}");
-    assert!(text.contains("10.0.0.5:25565"), "missing allocation:\n{text}");
+    assert!(
+        text.contains("10.0.0.5:25565"),
+        "missing allocation:\n{text}"
+    );
 
     let structured = structured_of(&result);
     assert_eq!(structured["state"], "running");
@@ -1250,7 +1249,8 @@ async fn power_waits_until_the_server_reaches_the_expected_state() {
     let structured = structured_of(&result);
     assert_eq!(structured["action"], "start");
     assert_eq!(
-        structured["settled"], true,
+        structured["settled"],
+        true,
         "the wait loop should have observed the async transition:\n{}",
         text_of(&result)
     );
@@ -1369,7 +1369,8 @@ async fn a_reset_uptime_confirms_a_restart_the_state_never_shows() {
     assert_eq!(structured["state_before"], "running");
     assert_eq!(structured["state_after"], "running");
     assert_eq!(
-        structured["settled"], true,
+        structured["settled"],
+        true,
         "the reset uptime alone should confirm the restart:\n{}",
         text_of(&result)
     );
@@ -1459,9 +1460,18 @@ async fn logs_are_returned_as_a_tail() {
 
     let structured = structured_of(&result);
     let content = structured["content"].as_str().unwrap();
-    assert!(content.contains("line 500"), "expected the newest lines:\n{content}");
-    assert!(content.contains("line 498"), "expected exactly three lines:\n{content}");
-    assert!(!content.contains("line 497"), "expected only three lines:\n{content}");
+    assert!(
+        content.contains("line 500"),
+        "expected the newest lines:\n{content}"
+    );
+    assert!(
+        content.contains("line 498"),
+        "expected exactly three lines:\n{content}"
+    );
+    assert!(
+        !content.contains("line 497"),
+        "expected only three lines:\n{content}"
+    );
     assert_eq!(structured["lines_returned"], 3);
     assert_eq!(structured["truncated"], false);
 }
@@ -1522,7 +1532,10 @@ async fn file_tree_renders_nested_directories() {
         "data.yml",
         "world/",
     ] {
-        assert!(text.contains(expected), "tree is missing `{expected}`:\n{text}");
+        assert!(
+            text.contains(expected),
+            "tree is missing `{expected}`:\n{text}"
+        );
     }
     assert!(
         structured_of(&result)["entry_count"].as_u64().unwrap() >= 6,
@@ -1554,7 +1567,10 @@ async fn file_tree_respects_the_depth_limit() {
     let text = text_of(&result);
     assert!(text.contains("a/"), "first level missing:\n{text}");
     assert!(text.contains("b/"), "second level missing:\n{text}");
-    assert!(!text.contains("deep.txt"), "depth limit was ignored:\n{text}");
+    assert!(
+        !text.contains("deep.txt"),
+        "depth limit was ignored:\n{text}"
+    );
     assert!(
         text.contains("not expanded because `depth` is 2"),
         "the depth note is missing:\n{text}"
@@ -1580,7 +1596,10 @@ async fn file_tree_can_skip_files() {
 
     let text = text_of(&result);
     assert!(text.contains("world/"));
-    assert!(!text.contains("server.jar"), "files should be hidden:\n{text}");
+    assert!(
+        !text.contains("server.jar"),
+        "files should be hidden:\n{text}"
+    );
 }
 
 #[tokio::test]
@@ -1645,7 +1664,10 @@ async fn downloads_a_large_file_through_the_signed_node_url() {
         .await
         .unwrap();
     assert_ok(&result);
-    assert_eq!(std::fs::read(harness.root.join("big.bin")).unwrap(), payload);
+    assert_eq!(
+        std::fs::read(harness.root.join("big.bin")).unwrap(),
+        payload
+    );
     assert!(
         harness.state.saw_path("/files/download"),
         "expected the signed-URL path to be used"
@@ -1808,7 +1830,11 @@ async fn downloads_into_a_folder_that_does_not_exist_yet() {
         .unwrap();
     assert_ok(&result);
 
-    assert!(destination.is_dir(), "expected a directory:\n{}", text_of(&result));
+    assert!(
+        destination.is_dir(),
+        "expected a directory:\n{}",
+        text_of(&result)
+    );
     assert_eq!(
         std::fs::read(destination.join("motd.txt")).unwrap(),
         b"hello",
@@ -2021,9 +2047,7 @@ async fn uploads_a_directory_and_creates_missing_remote_directories() {
     assert_ok(&result);
 
     assert_eq!(
-        harness
-            .state
-            .file_contents("/config/cfg/server.properties"),
+        harness.state.file_contents("/config/cfg/server.properties"),
         Some(b"motd=hi".to_vec()),
         "upload report:\n{}",
         text_of(&result)

@@ -433,7 +433,8 @@ mod tests {
 
     #[test]
     fn decodes_directory_entries_with_missing_fields() {
-        let raw = r#"{"name":"server.jar","size":1024,"file":true,"directory":false,"virtual":false}"#;
+        let raw =
+            r#"{"name":"server.jar","size":1024,"file":true,"directory":false,"virtual":false}"#;
         let entry: DirectoryEntry = serde_json::from_str(raw).unwrap();
         assert_eq!(entry.name, "server.jar");
         assert_eq!(entry.effective_size(), 1024);

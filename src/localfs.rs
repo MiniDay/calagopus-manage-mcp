@@ -135,7 +135,9 @@ fn path_starts_with(path: &Path, root: &Path) -> bool {
     if cfg!(windows) {
         let path = path.to_string_lossy().to_lowercase();
         let root = root.to_string_lossy().to_lowercase();
-        path == root || path.starts_with(&format!("{root}\\")) || path.starts_with(&format!("{root}/"))
+        path == root
+            || path.starts_with(&format!("{root}\\"))
+            || path.starts_with(&format!("{root}/"))
     } else {
         path.starts_with(root)
     }
@@ -262,6 +264,9 @@ mod tests {
     #[test]
     fn normalizes_dot_segments() {
         let normalized = lexical_normalize(Path::new("/a/./b/../c"));
-        assert!(normalized.to_string_lossy().ends_with("a/c") || normalized.to_string_lossy().ends_with("a\\c"));
+        assert!(
+            normalized.to_string_lossy().ends_with("a/c")
+                || normalized.to_string_lossy().ends_with("a\\c")
+        );
     }
 }

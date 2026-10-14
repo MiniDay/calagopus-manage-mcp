@@ -109,8 +109,9 @@ impl TransferReport {
         if self.outcomes.len() > limit {
             let dropped = self.outcomes.len() - limit;
             self.outcomes.truncate(limit);
-            self.notes
-                .push(format!("{dropped} further file result(s) omitted from this list"));
+            self.notes.push(format!(
+                "{dropped} further file result(s) omitted from this list"
+            ));
         }
     }
 }
@@ -353,7 +354,12 @@ async fn download_one(
     }
 
     let signed = client
-        .download_url(server, &remotepath::parent(&file.remote), &remotepath::basename(&file.remote), false)
+        .download_url(
+            server,
+            &remotepath::parent(&file.remote),
+            &remotepath::basename(&file.remote),
+            false,
+        )
         .await?;
     let response = client.fetch_url(&signed).await?;
     let bytes = crate::panel::write_body_to_path(response, target).await?;
@@ -510,7 +516,11 @@ pub fn plan_upload(local_path: &Path, max_files: u64) -> Result<UploadPlan> {
             }
 
             let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            files.push(LocalFile { path, relative, size });
+            files.push(LocalFile {
+                path,
+                relative,
+                size,
+            });
         }
     }
 
@@ -641,13 +651,21 @@ async fn ensure_remote_directory(
         let parent = remotepath::parent(&ancestor);
         let name = remotepath::basename(&ancestor);
 
-        match client.stat(server, &parent, std::slice::from_ref(&name)).await {
-            Ok(entries) if entries.iter().any(|entry: &DirectoryEntry| entry.name == name) => {}
+        match client
+            .stat(server, &parent, std::slice::from_ref(&name))
+            .await
+        {
+            Ok(entries)
+                if entries
+                    .iter()
+                    .any(|entry: &DirectoryEntry| entry.name == name) => {}
             Ok(_) => {
                 match client.create_directory(server, &parent, &name).await {
                     Ok(()) => {}
                     // Racy double-create, or a panel that reports success differently.
-                    Err(PanelError::Http { status: 409 | 412, .. })
+                    Err(PanelError::Http {
+                        status: 409 | 412, ..
+                    })
                     | Err(PanelError::Conflict { .. }) => {}
                     Err(err) => return Err(err),
                 }
@@ -729,7 +747,10 @@ async fn upload_one(
             })?;
 
         let is_last = offset + take as u64 >= size;
-        match client.upload_chunk(&url, buffer, offset, size, is_last).await? {
+        match client
+            .upload_chunk(&url, buffer, offset, size, is_last)
+            .await?
+        {
             PatchOutcome::Accepted => {
                 offset += take as u64;
             }
@@ -774,7 +795,10 @@ mod tests {
 
     #[test]
     fn maps_remote_paths_to_platform_paths() {
-        assert_eq!(relative_to_local("plugins/config.yml"), Path::new("plugins/config.yml"));
+        assert_eq!(
+            relative_to_local("plugins/config.yml"),
+            Path::new("plugins/config.yml")
+        );
         assert_eq!(relative_to_local("a/../b"), Path::new("a/b"));
         assert_eq!(relative_to_local("./a"), Path::new("a"));
     }

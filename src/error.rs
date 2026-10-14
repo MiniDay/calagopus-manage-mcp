@@ -70,9 +70,14 @@ impl fmt::Display for PanelError {
             ),
             PanelError::Forbidden { detail } => write!(f, "permission denied (HTTP 403): {detail}"),
             PanelError::NotFound { detail } => write!(f, "not found (HTTP 404): {detail}"),
-            PanelError::Conflict { detail } => write!(f, "the server is unavailable (HTTP 409): {detail}"),
+            PanelError::Conflict { detail } => {
+                write!(f, "the server is unavailable (HTTP 409): {detail}")
+            }
             PanelError::RateLimited { detail } => {
-                write!(f, "the panel rate limited this request (HTTP 429): {detail}")
+                write!(
+                    f,
+                    "the panel rate limited this request (HTTP 429): {detail}"
+                )
             }
             PanelError::Http { status, detail } => {
                 write!(f, "the panel returned HTTP {status}: {detail}")
@@ -142,15 +147,15 @@ mod tests {
             extract_error_message(r#"{"errors":["server not found"]}"#),
             "server not found"
         );
-        assert_eq!(
-            extract_error_message(r#"{"errors":["a","b"]}"#),
-            "a; b"
-        );
+        assert_eq!(extract_error_message(r#"{"errors":["a","b"]}"#), "a; b");
     }
 
     #[test]
     fn falls_back_to_raw_bodies() {
-        assert_eq!(extract_error_message("<html>502</html>"), "<html>502</html>");
+        assert_eq!(
+            extract_error_message("<html>502</html>"),
+            "<html>502</html>"
+        );
         assert_eq!(extract_error_message("   "), "(no response body)");
     }
 

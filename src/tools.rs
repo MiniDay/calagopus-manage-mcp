@@ -25,9 +25,7 @@ use crate::config::Config;
 // alias in scope would shadow `std::result::Result` inside that expansion and fail to compile.
 use crate::error::PanelError;
 use crate::localfs::LocalSandbox;
-use crate::model::{
-    Account, ResourceUsage, Server, human_bytes, human_duration_ms,
-};
+use crate::model::{Account, ResourceUsage, Server, human_bytes, human_duration_ms};
 use crate::panel::PanelClient;
 use crate::remotepath;
 use crate::transfer;
@@ -333,7 +331,8 @@ pub struct TransferOut {
 
 #[tool_router(router = tool_router)]
 impl CalagopusServer {
-    pub fn new(client: PanelClient, config: Config, sandbox: LocalSandbox) -> Self {        let mut server = Self {
+    pub fn new(client: PanelClient, config: Config, sandbox: LocalSandbox) -> Self {
+        let mut server = Self {
             client: Arc::new(client),
             config: Arc::new(config),
             sandbox: Arc::new(sandbox),
@@ -404,7 +403,11 @@ impl CalagopusServer {
                 &account.username
             },
             account.email,
-            if account.admin { "  [administrator]" } else { "" }
+            if account.admin {
+                "  [administrator]"
+            } else {
+                ""
+            }
         ));
         text.push_str(&format!(
             "Servers:    {}\n",
@@ -563,7 +566,10 @@ impl CalagopusServer {
             }
         }
         text.push_str(&format!("  node:        {}\n", out.server.node_name));
-        text.push_str(&format!("  suspended:   {}\n", yes_no(out.server.is_suspended)));
+        text.push_str(&format!(
+            "  suspended:   {}\n",
+            yes_no(out.server.is_suspended)
+        ));
         if out.server.is_transferring {
             text.push_str("  transfer:    in progress\n");
         }
@@ -777,7 +783,9 @@ impl CalagopusServer {
                 Ok(text) => {
                     console_tail = Some(tail_chars(&text, DEFAULT_LOG_CHAR_BUDGET, &mut truncated))
                 }
-                Err(err) => console_tail = Some(format!("(could not read the console back: {err})")),
+                Err(err) => {
+                    console_tail = Some(format!("(could not read the console back: {err})"))
+                }
             }
         }
 
@@ -872,7 +880,10 @@ impl CalagopusServer {
         let path = args.path.as_deref().unwrap_or("/");
         let options = TreeOptions {
             max_depth: args.depth.unwrap_or(3).clamp(1, tree::MAX_DEPTH),
-            max_entries: args.max_entries.unwrap_or(2_000).clamp(1, tree::MAX_ENTRIES),
+            max_entries: args
+                .max_entries
+                .unwrap_or(2_000)
+                .clamp(1, tree::MAX_ENTRIES),
             include_files: args.include_files.unwrap_or(true),
         };
 
@@ -920,24 +931,20 @@ impl CalagopusServer {
             Err(err) => return tool_error(err),
         };
 
-        let max_files = args.max_files.unwrap_or(self.config.max_transfer_files).max(1);
-        let plan = match transfer::plan_download(
-            &self.client,
-            &server.uuid,
-            &args.remote_path,
-            max_files,
-        )
-        .await
-        {
-            Ok(plan) => plan,
-            Err(err) => return tool_error(err),
-        };
+        let max_files = args
+            .max_files
+            .unwrap_or(self.config.max_transfer_files)
+            .max(1);
+        let plan =
+            match transfer::plan_download(&self.client, &server.uuid, &args.remote_path, max_files)
+                .await
+            {
+                Ok(plan) => plan,
+                Err(err) => return tool_error(err),
+            };
 
         let dry_run = args.dry_run.unwrap_or(false);
-        let destination_hint = args
-            .local_path
-            .clone()
-            .unwrap_or_else(|| ".".to_string());
+        let destination_hint = args.local_path.clone().unwrap_or_else(|| ".".to_string());
 
         let mut text = format!(
             "{}: {} ({} file(s)) → local `{}`{}\n",
@@ -1056,7 +1063,10 @@ impl CalagopusServer {
             Err(err) => return tool_error(err),
         };
 
-        let max_files = args.max_files.unwrap_or(self.config.max_transfer_files).max(1);
+        let max_files = args
+            .max_files
+            .unwrap_or(self.config.max_transfer_files)
+            .max(1);
         let plan = match transfer::plan_upload(&source, max_files) {
             Ok(plan) => plan,
             Err(err) => return tool_error(err),
@@ -1071,7 +1081,11 @@ impl CalagopusServer {
         let mut text = format!(
             "{}: local {} `{}` ({} file(s)) → remote `{}`{}\n",
             server.name,
-            if plan.is_directory { "directory" } else { "file" },
+            if plan.is_directory {
+                "directory"
+            } else {
+                "file"
+            },
             plan.root.display(),
             plan.files.len(),
             remote_base,
@@ -1317,7 +1331,8 @@ fn transfer_out(report: transfer::TransferReport, dry_run: bool) -> TransferOut 
 /// Used to tell "download into this folder" (`D:\backups`) apart from "write exactly this
 /// file" (`D:\backups\copy.txt`) when the path does not exist yet.
 fn has_file_extension(path: &std::path::Path) -> bool {
-    path.extension().is_some_and(|extension| !extension.is_empty())
+    path.extension()
+        .is_some_and(|extension| !extension.is_empty())
 }
 
 /// Whether the server's uptime went backwards, which only happens when its process was
@@ -1515,7 +1530,11 @@ mod tests {
             ..Default::default()
         };
         let missing = missing_capabilities(&server);
-        assert!(missing.iter().any(|entry| entry.contains("control.console")));
+        assert!(
+            missing
+                .iter()
+                .any(|entry| entry.contains("control.console"))
+        );
         assert!(!missing.iter().any(|entry| entry.contains("control.start")));
     }
 
@@ -1539,10 +1558,18 @@ mod tests {
 
     #[test]
     fn distinguishes_folder_intent_from_file_intent() {
-        assert!(has_file_extension(std::path::Path::new("D:\\out\\copy.txt")));
-        assert!(has_file_extension(std::path::Path::new("server.properties")));
-        assert!(!has_file_extension(std::path::Path::new("D:\\out\\backups")));
-        assert!(!has_file_extension(std::path::Path::new("D:\\out\\backups\\")));
+        assert!(has_file_extension(std::path::Path::new(
+            "D:\\out\\copy.txt"
+        )));
+        assert!(has_file_extension(std::path::Path::new(
+            "server.properties"
+        )));
+        assert!(!has_file_extension(std::path::Path::new(
+            "D:\\out\\backups"
+        )));
+        assert!(!has_file_extension(std::path::Path::new(
+            "D:\\out\\backups\\"
+        )));
     }
 
     #[test]
