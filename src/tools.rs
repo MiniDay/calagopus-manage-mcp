@@ -37,6 +37,12 @@ use crate::tree::{self, TreeOptions};
 const DEFAULT_LOG_CHAR_BUDGET: u64 = 20_000;
 /// Files listed in a transfer result before the list is summarised instead.
 const TRANSFER_OUTCOME_LIMIT: usize = 200;
+/// Seconds a power action waits for the expected state when the caller does not say.
+/// Long enough to cover a real restart; because the wait always ends at this deadline, a
+/// panel that stops updating its state can never stall a tool call forever.
+const DEFAULT_POWER_WAIT_SECONDS: u64 = 180;
+/// Hard ceiling on the wait, whatever the caller asks for.
+const MAX_POWER_WAIT_SECONDS: u64 = 300;
 
 #[derive(Clone)]
 pub struct CalagopusServer {
@@ -91,10 +97,21 @@ impl PowerAction {
     /// Power states that mean the action succeeded.
     fn satisfied_by(self, state: &str) -> bool {
         match self {
-            PowerAction::Start => state == "running",
-            PowerAction::Restart => state == "running" || state == "starting",
+            PowerAction::Start | PowerAction::Restart => state == "running",
             PowerAction::Stop | PowerAction::Kill => state == "offline",
         }
+    }
+
+    /// Whether the action can only be believed once the state has moved away from where it
+    /// started.
+    ///
+    /// `restart` succeeds into the very state it begins in: the panel keeps reporting the
+    /// old process as `running` for a moment after the request, so `running` alone would
+    /// look like success before anything had happened. Requiring an observed change is what
+    /// makes the wait meaningful, and a panel that never updates then ends as
+    /// `settled: false` instead of a false success.
+    fn needs_state_change(self) -> bool {
+        matches!(self, PowerAction::Restart)
     }
 }
 
@@ -105,7 +122,8 @@ pub struct PowerArgs {
     /// Which power action to send.
     pub action: PowerAction,
     /// Seconds to wait for the server to reach the expected state before returning.
-    /// `0` returns as soon as the panel accepts the request. Defaults to 20, maximum 300.
+    /// `0` returns as soon as the panel accepts the request. Defaults to 180 (3 minutes),
+    /// maximum 300. The wait always ends here, so a panel that never updates cannot stall.
     pub wait_seconds: Option<u64>,
 }
 
@@ -592,10 +610,10 @@ impl CalagopusServer {
     /// Start, stop, restart or kill a server.
     #[tool(
         name = "calagopus_server_power",
-        description = "Start, stop, restart or force-kill one server. Waits (by default up to 20s) for the \
-                       server to reach the expected power state before returning, and reports the state it \
-                       actually observed. Requires the key to hold control.start / control.stop / \
-                       control.restart on that server."
+        description = "Start, stop, restart or force-kill one server. Waits (by default up to 3 minutes, \
+                       never longer than 5) for the server to reach the expected power state before \
+                       returning, and reports the state it actually observed. Requires the key to hold \
+                       control.start / control.stop / control.restart on that server."
     )]
     pub async fn server_power(
         &self,
@@ -606,44 +624,81 @@ impl CalagopusServer {
             Err(err) => return tool_error(err),
         };
 
-        let wait_seconds = args.wait_seconds.unwrap_or(20).min(300);
-        let state_before = self.current_state(&server.uuid).await;
+        let wait_seconds = args
+            .wait_seconds
+            .unwrap_or(DEFAULT_POWER_WAIT_SECONDS)
+            .min(MAX_POWER_WAIT_SECONDS);
+        // Uptime is read alongside the state because it is the one signal that still works
+        // when the panel's reported state never changes.
+        let before = self.current_usage(&server.uuid).await;
+        let state_before = before.as_ref().and_then(|usage| usage.state.clone());
+        let uptime_before = before.as_ref().and_then(|usage| usage.uptime);
 
         if let Err(err) = self.client.power(&server.uuid, args.action.as_str()).await {
             return tool_error(err);
         }
 
         let started = std::time::Instant::now();
-        let mut state_after = state_before.clone();
+        let mut usage_after = before.clone();
         let mut settled = false;
+        // Actions whose success state is also their starting state are only believed once
+        // the server has shown that it cycled: the reported state moved away from where it
+        // started, or the uptime went backwards. Either signal is enough on its own, so a
+        // panel that updates only one of them still gets an honest answer.
+        let mut cycled = !args.action.needs_state_change();
 
         if wait_seconds > 0 {
             let deadline = started + std::time::Duration::from_secs(wait_seconds);
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
-                state_after = self.current_state(&server.uuid).await;
+                usage_after = self.current_usage(&server.uuid).await;
 
-                if let Some(state) = &state_after
-                    && args.action.satisfied_by(state)
-                {
-                    settled = true;
-                    break;
+                if let Some(usage) = &usage_after {
+                    // Only compare states that were both actually observed: a state we could
+                    // not read beforehand must not look like a change.
+                    let state_moved = match (state_before.as_deref(), usage.state.as_deref()) {
+                        (Some(before), Some(now)) => before != now,
+                        _ => false,
+                    };
+                    if state_moved || uptime_went_backwards(uptime_before, usage.uptime) {
+                        cycled = true;
+                    }
+                    if cycled
+                        && usage
+                            .state
+                            .as_deref()
+                            .is_some_and(|state| args.action.satisfied_by(state))
+                    {
+                        settled = true;
+                        break;
+                    }
                 }
                 if std::time::Instant::now() >= deadline {
                     break;
                 }
             }
         } else {
-            settled = state_after
-                .as_deref()
-                .is_some_and(|state| args.action.satisfied_by(state));
+            settled = cycled
+                && usage_after
+                    .as_ref()
+                    .and_then(|usage| usage.state.as_deref())
+                    .is_some_and(|state| args.action.satisfied_by(state));
         }
 
+        let state_after = usage_after.as_ref().and_then(|usage| usage.state.clone());
         let waited_ms = started.elapsed().as_millis() as u64;
         let note = if settled {
             None
         } else if wait_seconds == 0 {
             Some("state was not waited for (wait_seconds = 0)".to_string())
+        } else if !cycled {
+            Some(format!(
+                "the panel reported neither a state change nor a reset uptime for `{}`, so the {} \
+                 was not confirmed within {wait_seconds}s; the panel may not be updating the \
+                 server state",
+                state_before.as_deref().unwrap_or("its previous state"),
+                args.action.as_str()
+            ))
         } else {
             Some(format!(
                 "the server had not reached the expected state after {wait_seconds}s; it may still be \
@@ -709,7 +764,7 @@ impl CalagopusServer {
         }
 
         if let Err(err) = self.client.send_command(&server.uuid, command).await {
-            return tool_error(err);
+            return tool_error(console_error(err));
         }
 
         let read_back = args.read_back_lines.unwrap_or(0).min(1000);
@@ -1161,10 +1216,20 @@ impl CalagopusServer {
     }
 
     /// Best-effort read of the current power state.
-    async fn current_state(&self, server_uuid: &str) -> Option<String> {
+    /// Live usage — power state *and* uptime — for the wait loop, or `None` when the panel
+    /// cannot be asked.
+    ///
+    /// Uptime travels in the same response as the state, so reading it costs nothing extra,
+    /// and a restart resets it. That makes it the one signal that still proves a restart when
+    /// the panel's reported state never changes.
+    async fn current_usage(&self, server_uuid: &str) -> Option<ResourceUsage> {
         match self.client.resources(server_uuid).await {
-            Ok(Some(resources)) => resources.state,
-            Ok(None) => Some("offline".to_string()),
+            Ok(Some(resources)) => Some(resources),
+            // A node that has never reported usage means nothing is running.
+            Ok(None) => Some(ResourceUsage {
+                state: Some("offline".to_string()),
+                ..ResourceUsage::default()
+            }),
             Err(err) => {
                 tracing::debug!(%err, "could not read the power state");
                 None
@@ -1253,6 +1318,32 @@ fn transfer_out(report: transfer::TransferReport, dry_run: bool) -> TransferOut 
 /// file" (`D:\backups\copy.txt`) when the path does not exist yet.
 fn has_file_extension(path: &std::path::Path) -> bool {
     path.extension().is_some_and(|extension| !extension.is_empty())
+}
+
+/// Whether the server's uptime went backwards, which only happens when its process was
+/// restarted.
+///
+/// Both samples must be present: an uptime we could not read tells us nothing, and treating
+/// a missing reading as a reset would report a restart that never happened.
+fn uptime_went_backwards(before: Option<u64>, after: Option<u64>) -> bool {
+    matches!((before, after), (Some(before), Some(after)) if after < before)
+}
+
+/// Add the likely cause when the panel fails a console command with a server-side error.
+///
+/// A stopped server answers `POST /command` with HTTP 500 rather than a described refusal,
+/// so a bare "internal server error" would leave the caller guessing.
+fn console_error(error: PanelError) -> PanelError {
+    match error {
+        PanelError::Http { status, detail } if (500..=599).contains(&status) => PanelError::Http {
+            status,
+            detail: format!(
+                "{detail}\nThe panel could not deliver the console command. The most common cause is \
+                 that the server is not running — check calagopus_server_status and start it first."
+            ),
+        },
+        other => other,
+    }
 }
 
 /// Keep the last `budget` characters of `text`, marking whether anything was dropped.
@@ -1373,7 +1464,48 @@ mod tests {
         assert!(PowerAction::Stop.satisfied_by("offline"));
         assert!(PowerAction::Kill.satisfied_by("offline"));
         assert!(PowerAction::Restart.satisfied_by("running"));
-        assert!(PowerAction::Restart.satisfied_by("starting"));
+        // `starting` is not the goal of a restart: accepting it would settle the moment the
+        // server begins coming back, and `running` is covered by the state-change rule.
+        assert!(!PowerAction::Restart.satisfied_by("starting"));
+    }
+
+    #[test]
+    fn only_restart_needs_the_state_to_move_first() {
+        // A restart starts and ends in `running`, so it cannot be believed on sight.
+        assert!(PowerAction::Restart.needs_state_change());
+        assert!(!PowerAction::Start.needs_state_change());
+        assert!(!PowerAction::Stop.needs_state_change());
+        assert!(!PowerAction::Kill.needs_state_change());
+    }
+
+    #[test]
+    fn uptime_only_counts_when_it_literally_goes_backwards() {
+        assert!(uptime_went_backwards(Some(7_200_000), Some(0)));
+        assert!(uptime_went_backwards(Some(10), Some(9)));
+        // Rising or unchanged uptime says nothing.
+        assert!(!uptime_went_backwards(Some(0), Some(10)));
+        assert!(!uptime_went_backwards(Some(10), Some(10)));
+        // A reading we do not have must never look like a reset.
+        assert!(!uptime_went_backwards(None, Some(0)));
+        assert!(!uptime_went_backwards(Some(10), None));
+        assert!(!uptime_went_backwards(None, None));
+    }
+
+    #[test]
+    fn a_server_side_command_failure_names_the_likely_cause() {
+        let hinted = console_error(PanelError::Http {
+            status: 500,
+            detail: "internal server error".to_string(),
+        })
+        .to_string();
+        assert!(hinted.contains("not running"), "{hinted}");
+
+        // Anything else is passed through untouched.
+        let untouched = console_error(PanelError::Forbidden {
+            detail: "nope".to_string(),
+        })
+        .to_string();
+        assert_eq!(untouched, "permission denied (HTTP 403): nope");
     }
 
     #[test]

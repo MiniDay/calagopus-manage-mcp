@@ -64,6 +64,14 @@ struct MockState {
     commands: Mutex<Vec<String>>,
     /// Every power action the mock received.
     power_actions: Mutex<Vec<String>>,
+    /// Accept power actions without ever changing the reported state, standing in for a
+    /// panel that has stopped updating it.
+    power_stuck: Mutex<bool>,
+    /// Restart so quickly that the wait loop never observes the state leave `running`, so
+    /// only the reset uptime can give the restart away.
+    fast_restart: Mutex<bool>,
+    /// Uptime reported while the server is not offline.
+    uptime_ms: Mutex<u64>,
     /// Number of `PATCH` chunks received.
     patches: AtomicU64,
 }
@@ -73,6 +81,7 @@ impl MockState {
         let state = Self {
             state: Mutex::new("offline".to_string()),
             log: Mutex::new(String::new()),
+            uptime_ms: Mutex::new(7_200_000),
             ..Default::default()
         };
         for (path, contents) in files {
@@ -309,7 +318,12 @@ async fn resources(
     let (memory, disk, cpu, uptime) = if current == "offline" {
         (0u64, 1024u64, 0.0f64, 0u64)
     } else {
-        (910_000_000u64, 2048u64, 12.5f64, 7_200_000u64)
+        (
+            910_000_000u64,
+            2048u64,
+            12.5f64,
+            *state.uptime_ms.lock().unwrap(),
+        )
     };
     Json(json!({
         "resources": {
@@ -353,14 +367,29 @@ async fn power(
     }
     state.power_actions.lock().unwrap().push(body.action.clone());
 
+    // A panel that accepted the request but never updates the state: the wait loop must give
+    // up at its deadline and say so rather than reporting a success it cannot see.
+    if *state.power_stuck.lock().unwrap() {
+        return Json(json!({})).into_response();
+    }
+
     // Real panels accept the action and transition asynchronously; mirror that so the
-    // power tool's wait loop has something genuine to wait for.
+    // power tool's wait loop has something genuine to wait for. A real boot also resets the
+    // uptime, which is the signal the tool falls back to when the state never appears to
+    // change.
     match body.action.as_str() {
         "start" | "restart" => {
+            *state.uptime_ms.lock().unwrap() = 0;
             *state.state.lock().unwrap() = "starting".to_string();
+
+            let quick = *state.fast_restart.lock().unwrap();
             let state = Arc::clone(&state);
             tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                // A "fast restart" comes back before the tool's poll interval elapses, so the
+                // intermediate state is never observed — exactly the case the uptime
+                // fallback exists for. The delay is longer than the poll interval otherwise.
+                let delay = if quick { 50 } else { 2_000 };
+                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
                 let mut current = state.state.lock().unwrap();
                 if *current == "starting" {
                     *current = "running".to_string();
@@ -1251,6 +1280,98 @@ async fn power_reports_the_action_it_actually_sent() {
     assert_eq!(
         harness.state.power_actions.lock().unwrap().clone(),
         vec!["stop".to_string()]
+    );
+}
+
+/// A restart begins and ends in `running`, so the tool must observe the state actually move
+/// before it calls the restart done — otherwise the pre-restart process looks like success.
+#[tokio::test]
+async fn restart_settles_only_once_the_state_has_moved() {
+    let harness = Harness::start(&[], &["/"]).await;
+    *harness.state.state.lock().unwrap() = "running".to_string();
+
+    let result = harness
+        .server
+        .server_power(parameters(PowerArgs {
+            server: None,
+            action: PowerAction::Restart,
+            wait_seconds: Some(10),
+        }))
+        .await
+        .unwrap();
+    assert_ok(&result);
+
+    let structured = structured_of(&result);
+    assert_eq!(structured["state_before"], "running");
+    assert_eq!(structured["state_after"], "running");
+    assert_eq!(structured["settled"], true, "{}", text_of(&result));
+    assert!(
+        structured["waited_ms"].as_u64().unwrap() >= 1_500,
+        "the restart must not settle on the stale pre-restart `running`:\n{}",
+        text_of(&result)
+    );
+}
+
+/// The panel accepts the restart but never updates the state. The wait must end at its
+/// deadline with an honest "not confirmed", and must still return rather than stall.
+#[tokio::test]
+async fn a_restart_is_not_settled_when_the_panel_never_updates_the_state() {
+    let harness = Harness::start(&[], &["/"]).await;
+    *harness.state.state.lock().unwrap() = "running".to_string();
+    *harness.state.power_stuck.lock().unwrap() = true;
+
+    let result = harness
+        .server
+        .server_power(parameters(PowerArgs {
+            server: None,
+            action: PowerAction::Restart,
+            wait_seconds: Some(2),
+        }))
+        .await
+        .unwrap();
+    assert_ok(&result);
+
+    let structured = structured_of(&result);
+    assert_eq!(structured["settled"], false, "{}", text_of(&result));
+    assert_eq!(structured["state_after"], "running");
+    assert!(
+        text_of(&result).contains("reported neither"),
+        "the note should name the panel as the reason:\n{}",
+        text_of(&result)
+    );
+    assert!(
+        structured["waited_ms"].as_u64().unwrap() < 10_000,
+        "a stuck panel must not hold the call open:\n{}",
+        text_of(&result)
+    );
+}
+
+/// The restart comes back faster than the poll interval, so the state is never seen to
+/// change. The reset uptime must still be enough to confirm it.
+#[tokio::test]
+async fn a_reset_uptime_confirms_a_restart_the_state_never_shows() {
+    let harness = Harness::start(&[], &["/"]).await;
+    *harness.state.state.lock().unwrap() = "running".to_string();
+    *harness.state.fast_restart.lock().unwrap() = true;
+
+    let result = harness
+        .server
+        .server_power(parameters(PowerArgs {
+            server: None,
+            action: PowerAction::Restart,
+            wait_seconds: Some(10),
+        }))
+        .await
+        .unwrap();
+    assert_ok(&result);
+
+    let structured = structured_of(&result);
+    assert_eq!(structured["state_before"], "running");
+    assert_eq!(structured["state_after"], "running");
+    assert_eq!(
+        structured["settled"], true,
+        "the reset uptime alone should confirm the restart:\n{}",
+        text_of(&result)
     );
 }
 

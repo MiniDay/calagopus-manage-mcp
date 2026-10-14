@@ -161,12 +161,18 @@ transfers. Nothing is written and no power action is sent in that mode.
 * **`server` accepts a name.** Full UUID, eight-character short id, or the exact server name
   (case-insensitive) all work. `calagopus_list_servers` shows the candidates, and an
   ambiguous name produces an error listing them.
-* **Power actions wait.** `wait_seconds` defaults to 20 (max 300). The result's `settled`
-  field says whether the expected state was observed; `settled: false` means the transition
-  was still running, not that the request failed.
+* **Power actions wait.** `wait_seconds` defaults to 180 (3 minutes) and is capped at 300.
+  The result's `settled` field says whether the expected state was observed; `settled: false`
+  means the transition was still running, not that the request failed. The wait always ends at
+  its deadline, so a panel that stops updating its state cannot stall a tool call. A `restart`
+  is only reported as settled once the server has shown that it cycled — its reported state
+  moved away from where it started, or its uptime reset. A panel that reports neither the whole
+  time ends as `settled: false` with a note saying so, rather than as a false success.
 * **Logs are bounded twice.** The panel caps at 1000 lines; `max_chars` (default 20000)
   keeps the *newest* characters when the tail is longer, so a chatty server cannot swallow
-  the context window.
+  the context window. Terminal colour codes are stripped from console text.
+* **A console command needs a running server.** The panel refuses `/command` when the server
+  is not running, and the error says so instead of leaving a bare server error.
 * **Directory transfers mirror structure**, like `scp -r`: downloading `/plugins` into
   `D:\out` writes `D:\out\plugins\…`; uploading `D:\cfg\plugins` with `remote_path: "/"`
   writes `/plugins/…`.

@@ -36,10 +36,16 @@ the power state and whether anything is suspended, installing or transferring.
 
 ### Restart / stop / start it
 
-`mcp__calagopus__calagopus_server_power` with `action`. The call waits (default 20 s) and
-reports what it observed, so a returned `settled: true` with `state_after: running` means the
-server is genuinely back — you do not need to poll. On `settled: false`, say the transition
-was still in progress and offer to check again; the request was accepted.
+`mcp__calagopus__calagopus_server_power` with `action`. The call waits (default 3 minutes, and
+never longer than 5) and reports what it observed, so a returned `settled: true` with
+`state_after: running` means the server is genuinely back — you do not need to poll. On
+`settled: false`, say the transition was still in progress and offer to check again; the
+request was accepted.
+
+A restart is only reported as settled once the server has shown that it cycled: the reported
+state moved away from where it started, or its uptime reset. When the note says the panel
+reported neither, the panel itself has stopped updating its state — report that rather than
+assuming the restart worked.
 
 ### Why did it crash / what did it print?
 
@@ -52,7 +58,8 @@ flag says output was cut.
 
 `mcp__calagopus__calagopus_server_command` with `read_back_lines` set (e.g. 20). Setting it is
 what makes the reply visible — without it you only know the command was accepted. The server
-must be running; a stopped server accepts the command and prints nothing.
+must be running: the panel refuses a console command when it is not, so check
+`calagopus_server_status` and start it first rather than retrying the command.
 
 ### What files are there?
 
@@ -79,7 +86,7 @@ Every tool returns readable text plus the same data as structured content.
 
 | Field | Meaning |
 | --- | --- |
-| `settled: false` (power) | The transition was still running at the end of the wait. Not a failure. |
+| `settled: false` (power) | The transition was still running at the end of the wait. Not a failure. When the note says the panel reported neither a state change nor a reset uptime, the panel stopped updating its state — say that instead of assuming the action worked. |
 | `missing_capabilities` (status) | Actions this key cannot perform, each naming the permission it needs. |
 | `truncated: true` (logs, tree) | A limit was hit: `max_chars` for text, `depth`/`max_entries` for the tree. |
 | `notes` (transfers, tree) | Directories that could not be listed, files skipped as symlinks, limits reached. |
@@ -100,6 +107,7 @@ blindly.
 | `could not reach the Calagopus panel` | The panel URL is wrong or unreachable from this machine. |
 | `outside the allowed area` | Local path sandbox; the user must widen `CALAGOPUS_LOCAL_ROOT`. |
 | `no `server` was given` | No default server is configured; pass `server`. |
+| A console command fails with a server error | The server is probably not running: check its status and start it before resending. |
 
 ## Constraints to respect
 
