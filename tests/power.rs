@@ -58,6 +58,78 @@ async fn power_reports_the_action_it_actually_sent() {
     );
 }
 
+/// `stop` is deliberately refused while the server is not running: a stop issued during
+/// startup is discarded by some software (Velocity drops `exit`) and can leave the panel
+/// reporting `stopping` forever. The refusal must happen before anything reaches the panel.
+#[tokio::test]
+async fn stop_is_refused_unless_the_server_is_running() {
+    let harness = Harness::start(&[], &["/"]).await;
+    *harness.state.state.lock().unwrap() = "starting".to_string();
+
+    let result = harness
+        .server
+        .server_power(parameters(PowerArgs {
+            server: None,
+            action: PowerAction::Stop,
+            wait_seconds: Some(10),
+        }))
+        .await
+        .unwrap();
+
+    assert_tool_error(&result, "only while the server is running");
+    assert!(
+        harness.state.power_actions.lock().unwrap().is_empty(),
+        "no stop should have reached the panel"
+    );
+}
+
+/// The same restriction applies to `restart`, which Calagopus implements as a stop.
+#[tokio::test]
+async fn restart_is_refused_unless_the_server_is_running() {
+    let harness = Harness::start(&[], &["/"]).await;
+
+    let result = harness
+        .server
+        .server_power(parameters(PowerArgs {
+            server: None,
+            action: PowerAction::Restart,
+            wait_seconds: Some(10),
+        }))
+        .await
+        .unwrap();
+
+    assert_tool_error(&result, "only while the server is running");
+    assert!(
+        harness.state.power_actions.lock().unwrap().is_empty(),
+        "no restart should have reached the panel"
+    );
+}
+
+/// `kill` is the escape hatch and stays available in every state — including the `stopping`
+/// state a stop that was ignored during startup leaves the panel in.
+#[tokio::test]
+async fn kill_is_allowed_while_the_server_is_not_running() {
+    let harness = Harness::start(&[], &["/"]).await;
+    *harness.state.state.lock().unwrap() = "stopping".to_string();
+
+    let result = harness
+        .server
+        .server_power(parameters(PowerArgs {
+            server: None,
+            action: PowerAction::Kill,
+            wait_seconds: Some(10),
+        }))
+        .await
+        .unwrap();
+
+    assert_ok(&result);
+    assert_eq!(structured_of(&result)["settled"], true);
+    assert_eq!(
+        harness.state.power_actions.lock().unwrap().clone(),
+        vec!["kill".to_string()]
+    );
+}
+
 /// A restart begins and ends in `running`, so the tool must observe the state actually move
 /// before it calls the restart done — otherwise the pre-restart process looks like success.
 #[tokio::test]

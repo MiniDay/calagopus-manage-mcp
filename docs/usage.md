@@ -177,11 +177,20 @@ is expanded.
 * **Power actions wait.** `wait_seconds` defaults to 180 (3 minutes) and is capped at 300.
   The result's `settled` field says whether the expected state was observed; `settled: false`
   means the transition was still running, not that the request failed.
+* **`stop` and `restart` are only sent while the server is `running` — on purpose.** Calagopus
+  itself accepts both at any stage, but a stop sent while a server is still starting is handled
+  differently by different software: Minecraft queues it and stops once booted, while Velocity
+  discards the `exit` command and the panel then reports `stopping` forever. Because that
+  outcome is confusing and easy to trigger by accident, this MCP reads the power state first and
+  refuses `stop`/`restart` in any state other than `running`, returning an error that says so.
+  Wait for the server to reach `running`, or use `kill` to force a server that is not running
+  down. `start` and `kill` are not restricted this way.
 * **Logs are bounded twice.** The panel caps at 1000 lines; `max_chars` (default 20000)
   keeps the *newest* characters when the tail is longer, so a chatty server cannot swallow
   the context window. Terminal colour codes are stripped from console text.
-* **A console command needs a running server.** The panel refuses `/command` when the server
-  is not running, and the error says so instead of leaving a bare server error.
+* **A console command needs a live container (not necessarily a booted game).** The panel
+  accepts `/command` while the server is `starting` or `running`; only once it is `offline`
+  does it refuse, answering a bare HTTP 500 that this MCP annotates with the likely cause.
 * **Directory transfers mirror structure**, like `scp -r`: downloading `/plugins` into
   `D:\out` writes `D:\out\plugins\…`; uploading `D:\cfg\plugins` with `remote_path: "/"`
   writes `/plugins/…`.

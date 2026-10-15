@@ -147,7 +147,9 @@ impl CalagopusServer {
         name = "calagopus_server_power",
         description = "Start, stop, restart or force-kill one server. Waits (by default up to 3 minutes, \
                        never longer than 5) for the server to reach the expected power state before \
-                       returning, and reports the state it actually observed. Requires the key to hold \
+                       returning, and reports the state it actually observed. This MCP sends `stop` and \
+                       `restart` only while the server is running, and refuses them in any other state \
+                       (use `kill` to force a server that is not running down). Requires the key to hold \
                        control.start / control.stop / control.restart on that server."
     )]
     pub async fn server_power(
@@ -168,6 +170,24 @@ impl CalagopusServer {
         let before = self.current_usage(&server.uuid).await;
         let state_before = before.as_ref().and_then(|usage| usage.state.clone());
         let uptime_before = before.as_ref().and_then(|usage| usage.uptime);
+
+        // Deliberately stricter than the panel: `stop` and `restart` are only sent while the
+        // server is actually `running`. Calagopus accepts them at any stage, but a stop issued
+        // during startup is discarded by some software (Velocity drops the `exit` command),
+        // which leaves the panel reporting `stopping` forever. Refusing here keeps an agent
+        // from wedging a server; `start` and `kill` are left unrestricted.
+        if args.action.requires_running() && state_before.as_deref() != Some("running") {
+            let state = state_before.as_deref().unwrap_or("unknown");
+            return tool_error(format!(
+                "refusing to send `{}`: this MCP performs `stop` and `restart` only while the \
+                 server is running, and its state is currently `{state}`. Calagopus itself allows \
+                 a stop at any stage, but a stop sent during startup is ignored by some software \
+                 (Velocity discards `exit`) and can leave the server stuck in `stopping` forever, \
+                 so this is refused on purpose. Wait until the server is running, or use `kill` \
+                 to force it down.",
+                args.action.as_str()
+            ));
+        }
 
         if let Err(err) = self.client.power(&server.uuid, args.action.as_str()).await {
             return tool_error(err);

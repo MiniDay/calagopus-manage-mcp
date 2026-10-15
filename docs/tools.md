@@ -65,9 +65,15 @@ Returns `server`, `action`, `state_before`, `state_after`, `settled`, `waited_ms
 request failed. `restart` is only reported as settled once the server has shown that it
 cycled.
 
+`stop` and `restart` are sent only while the server is `running`. Calagopus accepts them at
+any stage, but a stop issued during startup can leave certain software stuck in `stopping`
+forever, so this MCP refuses them in any other state with an error that says why.
+`start` and `kill` are unrestricted; `kill` forces a server that is not running down. See
+[What to expect](usage.md#what-to-expect).
+
 ## `calagopus_server_command`
 
-Sends one console line to a running server.
+Sends one console line to a server whose container is up (`starting` or `running`).
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -75,8 +81,9 @@ Sends one console line to a running server.
 | `read_back_lines` | `0` | Lines of console output to read back after sending, maximum 1000. Setting this is what makes a command's reply visible. |
 | `read_back_delay_ms` | `700` | Milliseconds to wait before reading the console back. |
 
-Returns `server`, `command`, and `console_tail` when a read-back was requested. A stopped
-server cannot accept a command; the error says so.
+Returns `server`, `command`, and `console_tail` when a read-back was requested. An `offline`
+server cannot accept a command; the panel answers a bare HTTP 500 that this MCP annotates
+with the likely cause.
 
 ## `calagopus_server_logs`
 

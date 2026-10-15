@@ -47,6 +47,11 @@ state moved away from where it started, or its uptime reset. When the note says 
 reported neither, the panel itself has stopped updating its state — report that rather than
 assuming the restart worked.
 
+`stop` and `restart` are accepted only while the server is `running`; in any other state the
+tool refuses on purpose, because a stop sent during startup can leave certain software stuck
+in `stopping` forever. A server wedged in `starting` or `stopping` is brought down with
+`kill`.
+
 ### Why did it crash / what did it print?
 
 `mcp__calagopus__calagopus_server_logs` with `lines`. Read from the **end**: the mistake is
@@ -58,7 +63,8 @@ flag says output was cut.
 
 `mcp__calagopus__calagopus_server_command` with `read_back_lines` set (e.g. 20). Setting it is
 what makes the reply visible — without it you only know the command was accepted. The server
-must be running: the panel refuses a console command when it is not, so check
+must have a live container: the panel accepts a console command while the server is `starting`
+or `running`, and refuses it only once the server is `offline`, so check
 `calagopus_server_status` and start it first rather than retrying the command.
 
 ### What files are there?
@@ -107,7 +113,7 @@ blindly.
 | `could not reach the Calagopus panel` | The panel URL is wrong or unreachable from this machine. |
 | `outside the allowed area` | Local path sandbox; the user must widen `CALAGOPUS_LOCAL_ROOT`. |
 | `no `server` was given` | No default server is configured; pass `server`. |
-| A console command fails with a server error | The server is probably not running: check its status and start it before resending. |
+| A console command fails with a server error | The container is probably stopped (`offline`): check its status and start it before resending. |
 
 ## Constraints to respect
 

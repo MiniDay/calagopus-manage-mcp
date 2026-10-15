@@ -62,6 +62,17 @@ impl PowerAction {
     pub(super) fn needs_state_change(self) -> bool {
         matches!(self, PowerAction::Restart)
     }
+
+    /// Whether this action may only be sent while the server is actually `running`.
+    ///
+    /// Calagopus accepts `stop` and `restart` at any stage, but a stop issued while a server
+    /// is still starting is only honoured by some software: Minecraft queues it and stops
+    /// after boot, while Velocity discards the `exit` command and the panel then reports
+    /// `stopping` forever. This MCP therefore refuses both outside `running` — the one place
+    /// it is deliberately stricter than the panel. `start` and `kill` stay unrestricted.
+    pub(super) fn requires_running(self) -> bool {
+        matches!(self, PowerAction::Stop | PowerAction::Restart)
+    }
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -175,5 +186,15 @@ mod tests {
         assert!(!PowerAction::Start.needs_state_change());
         assert!(!PowerAction::Stop.needs_state_change());
         assert!(!PowerAction::Kill.needs_state_change());
+    }
+
+    #[test]
+    fn stop_and_restart_require_a_running_server() {
+        assert!(PowerAction::Stop.requires_running());
+        assert!(PowerAction::Restart.requires_running());
+        // `start` is what brings a stopped server up, and `kill` is the escape hatch when a
+        // graceful stop is ignored, so neither may be gated on `running`.
+        assert!(!PowerAction::Start.requires_running());
+        assert!(!PowerAction::Kill.requires_running());
     }
 }
