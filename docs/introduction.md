@@ -1,4 +1,4 @@
-# How calagopus-mcp works
+# How calagopus-manage-mcp works
 
 For developers, maintainers, and anyone curious about the internals. If you just want the
 tools working, read [usage.md](usage.md) instead.
@@ -10,7 +10,7 @@ API. It owns power state, the console, logs and files for one panel; it does not
 administration (users, nodes, eggs, backups).
 
 ```
-MCP client ──stdio──> calagopus-mcp ──HTTPS──> Calagopus panel ──> Wings ──> game server
+MCP client ──stdio──> calagopus-manage-mcp ──HTTPS──> Calagopus panel ──> Wings ──> game server
                             │
                             └── local disk (downloads / uploads)
 ```
@@ -116,7 +116,7 @@ mechanism, and do not exist on a 2026-07-28-era connection.
 ## Repository layout
 
 ```
-calagopus-mcp/
+calagopus-manage-mcp/
 ├── src/
 │   ├── main.rs        stdio entry point, CLI modes, logging to stderr
 │   ├── lib.rs         module wiring so integration tests can drive the real tools
@@ -147,7 +147,7 @@ calagopus-mcp/
 Requires a Rust toolchain (1.88+) and, on Windows, the MSVC build tools.
 
 ```powershell
-cargo build --release      # target/release/calagopus-mcp.exe
+cargo build --release      # target/release/calagopus-manage-mcp.exe
 cargo test                 # unit tests + mock-panel integration tests
 cargo clippy --all-targets
 cargo fmt --all
@@ -184,5 +184,5 @@ Notes for anyone reproducing the build:
 
 ## License
 
-MIT. Calagopus itself is a separate project (MIT) — see [calagopus.com](https://calagopus.com)
-and [github.com/calagopus/panel](https://github.com/calagopus/panel).
+MIT — see [LICENSE](../LICENSE). Calagopus itself is a separate project (MIT) — see
+[calagopus.com](https://calagopus.com) and [github.com/calagopus/panel](https://github.com/calagopus/panel).

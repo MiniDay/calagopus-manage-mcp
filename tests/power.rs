@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 
-use calagopus_mcp::tools::{PowerAction, PowerArgs};
+use calagopus_manage_mcp::tools::{PowerAction, PowerArgs};
 
 #[tokio::test]
 async fn power_waits_until_the_server_reaches_the_expected_state() {

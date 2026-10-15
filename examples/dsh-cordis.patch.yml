@@ -1,4 +1,4 @@
-# DeepSeek Harness — MCP registration for calagopus-mcp.
+# DeepSeek Harness — MCP registration for calagopus-manage-mcp.
 #
 # Append this entry to your profile patch:
 #     ~/.dsh/profiles/<profile>/cordis.patch.yml
@@ -16,7 +16,7 @@
         serverName: calagopus
         transport: stdio
         # Absolute path to the executable.
-        command: C:\Tools\calagopus-mcp\calagopus-mcp.exe
+        command: C:\Tools\calagopus-manage-mcp\calagopus-manage-mcp.exe
         args: []
 
         # The child environment is scrubbed of credential-shaped variables, so the

@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 
-use calagopus_mcp::tools::{CommandArgs, LogsArgs};
+use calagopus_manage_mcp::tools::{CommandArgs, LogsArgs};
 
 #[tokio::test]
 async fn a_missing_permission_is_named_in_the_error() {

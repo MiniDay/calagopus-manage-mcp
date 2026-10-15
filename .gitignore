@@ -5,7 +5,7 @@
 /dist
 
 # Scratch directories the smoke test creates when --local-root points outside target/
-/calagopus-mcp-smoke-*
+/calagopus-manage-mcp-smoke-*
 
 # Machine-local cargo configuration, e.g. pointing at scripts/crates-mirror.mjs
 /.cargo/

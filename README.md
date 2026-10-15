@@ -1,4 +1,4 @@
-# calagopus-mcp
+# calagopus-manage-mcp
 
 A local MCP server that lets an AI agent drive a **Calagopus** game server panel: power
 control, console commands, live status, log tails, file browsing, and download/upload between
@@ -9,7 +9,7 @@ so an MCP client launches it as a child process. Everything is configured with t
 variables: the panel URL and an API key.
 
 ```
-MCP client ──stdio──> calagopus-mcp ──HTTPS──> Calagopus panel ──> Wings ──> game server
+MCP client ──stdio──> calagopus-manage-mcp ──HTTPS──> Calagopus panel ──> Wings ──> game server
                             │
                             └── local disk (downloads / uploads)
 ```
@@ -26,5 +26,5 @@ Ready-to-copy MCP client configuration lives in [`examples/`](examples).
 
 ## License
 
-MIT. Calagopus itself is a separate project (MIT) — see [calagopus.com](https://calagopus.com)
-and [github.com/calagopus/panel](https://github.com/calagopus/panel).
+MIT — see [LICENSE](LICENSE). Calagopus itself is a separate project (MIT) — see
+[calagopus.com](https://calagopus.com) and [github.com/calagopus/panel](https://github.com/calagopus/panel).

@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 
-use calagopus_mcp::tools::FilesTreeArgs;
+use calagopus_manage_mcp::tools::FilesTreeArgs;
 
 #[tokio::test]
 async fn file_tree_renders_nested_directories() {

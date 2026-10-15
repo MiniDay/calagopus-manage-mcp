@@ -25,7 +25,7 @@ use crate::error::{PanelError, Result, extract_error_message};
 
 pub use upload::PatchOutcome;
 
-const USER_AGENT: &str = concat!("calagopus-mcp/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("calagopus-manage-mcp/", env!("CARGO_PKG_VERSION"));
 /// Page size used when walking directories; matches the panel's own file manager.
 pub const DIRECTORY_PAGE_SIZE: i64 = 100;
 

@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 use common::*;
 
-use calagopus_mcp::tools::UploadArgs;
+use calagopus_manage_mcp::tools::UploadArgs;
 
 #[tokio::test]
 async fn uploads_a_file_in_multiple_chunks() {

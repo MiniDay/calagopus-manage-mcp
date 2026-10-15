@@ -3,7 +3,7 @@
 
   "mcpServers": {
     "calagopus": {
-      "command": "C:\\Tools\\calagopus-mcp\\calagopus-mcp.exe",
+      "command": "C:\\Tools\\calagopus-manage-mcp\\calagopus-manage-mcp.exe",
       "args": [],
       "env": {
         "CALAGOPUS_URL": "https://panel.example.com",

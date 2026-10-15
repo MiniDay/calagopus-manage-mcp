@@ -12,7 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use calagopus_mcp::panel::PanelClient;
+use calagopus_manage_mcp::panel::PanelClient;
 
 #[tokio::test]
 async fn panel_info_reports_the_account_and_key() {

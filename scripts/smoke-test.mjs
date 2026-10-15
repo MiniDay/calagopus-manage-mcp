@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end smoke test for the built calagopus-mcp executable.
+// End-to-end smoke test for the built calagopus-manage-mcp executable.
 //
 // This drives the real binary over the real MCP stdio transport (newline-delimited
 // JSON-RPC), so it exercises argument schemas, tool registration, structured results,
@@ -18,7 +18,7 @@
 //
 // Options: --exe <path>  --server <id>  --keep-going  --quiet  --show-output
 //          --local-root <dir>   use <dir> as the parent for this run's scratch space;
-//                               a fresh `calagopus-mcp-smoke-<pid>` subdirectory is created
+//                               a fresh `calagopus-manage-mcp-smoke-<pid>` subdirectory is created
 //                               inside it and only that subdirectory is ever deleted.
 
 import { spawn } from 'node:child_process';
@@ -46,7 +46,7 @@ const EXE = resolveExe(flag('exe'));
  * `dist/` copy, so the script works both in a dev checkout and in a shipped folder.
  */
 function resolveExe(explicit) {
-  const name = process.platform === 'win32' ? 'calagopus-mcp.exe' : 'calagopus-mcp';
+  const name = process.platform === 'win32' ? 'calagopus-manage-mcp.exe' : 'calagopus-manage-mcp';
   const candidates = explicit
     ? [explicit]
     : [path.join(REPO, 'target', 'release', name), path.join(REPO, '..', 'dist', name)];
@@ -510,7 +510,7 @@ async function main() {
   // (The default lives under target/, which belongs to the build.)
   const suppliedRoot = flag('local-root');
   const localRoot = suppliedRoot
-    ? path.join(path.resolve(suppliedRoot), `calagopus-mcp-smoke-${process.pid}`)
+    ? path.join(path.resolve(suppliedRoot), `calagopus-manage-mcp-smoke-${process.pid}`)
     : path.join(REPO, 'target', 'smoke-test');
   fs.rmSync(localRoot, { recursive: true, force: true });
   const downloadDir = path.join(localRoot, 'downloads');
@@ -536,7 +536,7 @@ async function main() {
 
   let exitCode = 0;
   try {
-    console.log('\n[0] calagopus-mcp --check');
+    console.log('\n[0] calagopus-manage-mcp --check');
     const checkRun = await runCheckMode(EXE, env);
     check('--check exits successfully', checkRun.code === 0, `exit ${checkRun.code}\n${checkRun.stdout}`);
     check('--check authenticates against the panel', checkRun.stdout.includes('OK'), checkRun.stdout);
@@ -555,7 +555,7 @@ async function main() {
     client.notify('notifications/initialized');
     check(
       'initialize returns server info',
-      init?.serverInfo?.name === 'calagopus-mcp',
+      init?.serverInfo?.name === 'calagopus-manage-mcp',
       JSON.stringify(init?.serverInfo),
     );
     check('server advertises tools', Boolean(init?.capabilities?.tools));

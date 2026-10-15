@@ -1,4 +1,4 @@
-# Using calagopus-mcp
+# Using calagopus-manage-mcp
 
 This page is for anyone who just wants the tools working in their MCP client: install,
 configure, verify, and what to expect. For how it works inside, see
@@ -6,8 +6,8 @@ configure, verify, and what to expect. For how it works inside, see
 
 ## 1. Get the executable
 
-`calagopus-mcp` is a single self-contained binary — no Node, Python, or DLLs. Copy it
-somewhere permanent, e.g. `C:\Tools\calagopus-mcp\calagopus-mcp.exe`, and point your MCP
+`calagopus-manage-mcp` is a single self-contained binary — no Node, Python, or DLLs. Copy it
+somewhere permanent, e.g. `C:\Tools\calagopus-manage-mcp\calagopus-manage-mcp.exe`, and point your MCP
 client at the absolute path.
 
 To build it yourself instead, see [Building from source](introduction.md#building-from-source).
@@ -42,7 +42,7 @@ Keys are 48 characters: `c7sp_` followed by 43 characters.
       config:
         serverName: calagopus
         transport: stdio
-        command: C:\Tools\calagopus-mcp\calagopus-mcp.exe
+        command: C:\Tools\calagopus-manage-mcp\calagopus-manage-mcp.exe
         args: []
         env:
           CALAGOPUS_URL: https://panel.example.com
@@ -63,7 +63,7 @@ The tools then appear as `mcp__calagopus__calagopus_server_status` and so on.
 {
   "mcpServers": {
     "calagopus": {
-      "command": "C:\\Tools\\calagopus-mcp\\calagopus-mcp.exe",
+      "command": "C:\\Tools\\calagopus-manage-mcp\\calagopus-manage-mcp.exe",
       "args": [],
       "env": {
         "CALAGOPUS_URL": "https://panel.example.com",
@@ -84,7 +84,7 @@ The tools then appear as `mcp__calagopus__calagopus_server_status` and so on.
 ## 4. Verify
 
 ```powershell
-calagopus-mcp.exe --check
+calagopus-manage-mcp.exe --check
 ```
 
 ```
@@ -101,8 +101,8 @@ OK  3 server(s) visible to this key
 Then ask the agent to run `calagopus_panel_info`, or run the smoke test:
 
 ```powershell
-node scripts/smoke-test.mjs --exe dist\calagopus-mcp.exe
-node scripts/smoke-test.mjs --exe dist\calagopus-mcp.exe --panel-url https://panel.example.com --api-key c7sp_...
+node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe
+node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe --panel-url https://panel.example.com --api-key c7sp_...
 ```
 
 The first form drives the binary over real MCP stdio against a built-in mock panel and

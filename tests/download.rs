@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 
-use calagopus_mcp::tools::DownloadArgs;
+use calagopus_manage_mcp::tools::DownloadArgs;
 
 #[tokio::test]
 async fn downloads_a_small_file_through_the_contents_endpoint() {

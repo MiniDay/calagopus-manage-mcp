@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use common::*;
 
-use calagopus_mcp::tools::{ListServersArgs, ServerArgs};
+use calagopus_manage_mcp::tools::{ListServersArgs, ServerArgs};
 
 #[tokio::test]
 async fn lists_servers_and_resolves_them_by_name() {

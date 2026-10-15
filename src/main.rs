@@ -1,4 +1,4 @@
-//! `calagopus-mcp` — a local MCP server for Calagopus game server panels.
+//! `calagopus-manage-mcp` — a local MCP server for Calagopus game server panels.
 //!
 //! Runs over stdio, so an MCP client launches it as a child process. Because stdout is the
 //! protocol channel, every diagnostic goes to stderr; a stray `println!` would corrupt the
@@ -16,19 +16,19 @@ use std::process::ExitCode;
 use rmcp::{ServiceExt, transport::stdio};
 use tracing_subscriber::EnvFilter;
 
-use calagopus_mcp::config::Config;
-use calagopus_mcp::localfs::LocalSandbox;
-use calagopus_mcp::panel::PanelClient;
-use calagopus_mcp::tools::CalagopusServer;
+use calagopus_manage_mcp::config::Config;
+use calagopus_manage_mcp::localfs::LocalSandbox;
+use calagopus_manage_mcp::panel::PanelClient;
+use calagopus_manage_mcp::tools::CalagopusServer;
 const HELP: &str = "\
-calagopus-mcp — MCP server for Calagopus game server panels (stdio transport)
+calagopus-manage-mcp — MCP server for Calagopus game server panels (stdio transport)
 
 USAGE:
-    calagopus-mcp                Run as an MCP server on stdio (what an MCP client does)
-    calagopus-mcp --check        Verify the panel URL and API key, then exit
-    calagopus-mcp --list-tools   Print the tool names this build exposes, then exit
-    calagopus-mcp --help         Show this help
-    calagopus-mcp --version      Show the version
+    calagopus-manage-mcp                Run as an MCP server on stdio (what an MCP client does)
+    calagopus-manage-mcp --check        Verify the panel URL and API key, then exit
+    calagopus-manage-mcp --list-tools   Print the tool names this build exposes, then exit
+    calagopus-manage-mcp --help         Show this help
+    calagopus-manage-mcp --version      Show the version
 
 REQUIRED ENVIRONMENT:
     CALAGOPUS_URL             Base URL of your panel, e.g. https://panel.example.com
@@ -71,7 +71,7 @@ async fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some("--version" | "-V" | "version") => {
-            println!("calagopus-mcp {}", env!("CARGO_PKG_VERSION"));
+            println!("calagopus-manage-mcp {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         Some("--list-tools") => {
@@ -88,8 +88,10 @@ async fn main() -> ExitCode {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(message) => {
-            eprintln!("calagopus-mcp: configuration error\n\n{message}\n");
-            eprintln!("Run `calagopus-mcp --help` for the full list of environment variables.");
+            eprintln!("calagopus-manage-mcp: configuration error\n\n{message}\n");
+            eprintln!(
+                "Run `calagopus-manage-mcp --help` for the full list of environment variables."
+            );
             return ExitCode::from(2);
         }
     };
@@ -97,7 +99,7 @@ async fn main() -> ExitCode {
     let sandbox = match LocalSandbox::new(&config.local_roots, config.allow_any_local_path) {
         Ok(sandbox) => sandbox,
         Err(err) => {
-            eprintln!("calagopus-mcp: {err}");
+            eprintln!("calagopus-manage-mcp: {err}");
             return ExitCode::from(2);
         }
     };
@@ -105,7 +107,7 @@ async fn main() -> ExitCode {
     let client = match PanelClient::new(&config) {
         Ok(client) => client,
         Err(err) => {
-            eprintln!("calagopus-mcp: could not build the HTTP client: {err}");
+            eprintln!("calagopus-manage-mcp: could not build the HTTP client: {err}");
             return ExitCode::from(2);
         }
     };
@@ -126,7 +128,7 @@ async fn main() -> ExitCode {
                 }
             }
             Err(err) => {
-                eprintln!("calagopus-mcp: cannot use the Calagopus panel\n\n{err}\n");
+                eprintln!("calagopus-manage-mcp: cannot use the Calagopus panel\n\n{err}\n");
                 eprintln!(
                     "Fix CALAGOPUS_URL / CALAGOPUS_API_KEY, or set \
                      CALAGOPUS_SKIP_STARTUP_CHECK=true to start without verifying."
@@ -139,19 +141,19 @@ async fn main() -> ExitCode {
     let server = CalagopusServer::new(client, config, sandbox);
     tracing::info!(
         tools = ?server.tool_names(),
-        "starting calagopus-mcp on stdio"
+        "starting calagopus-manage-mcp on stdio"
     );
 
     match server.serve(stdio()).await {
         Ok(service) => {
             if let Err(err) = service.waiting().await {
-                eprintln!("calagopus-mcp: session ended with an error: {err}");
+                eprintln!("calagopus-manage-mcp: session ended with an error: {err}");
                 return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("calagopus-mcp: could not start the MCP session: {err}");
+            eprintln!("calagopus-manage-mcp: could not start the MCP session: {err}");
             ExitCode::FAILURE
         }
     }
@@ -163,14 +165,14 @@ fn list_tools() -> ExitCode {
     let sandbox = match LocalSandbox::new(&config.local_roots, config.allow_any_local_path) {
         Ok(sandbox) => sandbox,
         Err(err) => {
-            eprintln!("calagopus-mcp: {err}");
+            eprintln!("calagopus-manage-mcp: {err}");
             return ExitCode::from(2);
         }
     };
     let client = match PanelClient::new(&config) {
         Ok(client) => client,
         Err(err) => {
-            eprintln!("calagopus-mcp: could not build the HTTP client: {err}");
+            eprintln!("calagopus-manage-mcp: could not build the HTTP client: {err}");
             return ExitCode::from(2);
         }
     };

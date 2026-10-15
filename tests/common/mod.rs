@@ -35,10 +35,10 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use calagopus_mcp::config::Config;
-use calagopus_mcp::localfs::LocalSandbox;
-use calagopus_mcp::panel::PanelClient;
-use calagopus_mcp::tools::CalagopusServer;
+use calagopus_manage_mcp::config::Config;
+use calagopus_manage_mcp::localfs::LocalSandbox;
+use calagopus_manage_mcp::panel::PanelClient;
+use calagopus_manage_mcp::tools::CalagopusServer;
 
 pub const API_KEY: &str = "c7sp_test_key_0000000000000000000000000000000000";
 pub const SERVER_UUID: &str = "123e4567-e89b-12d3-a456-426614174000";

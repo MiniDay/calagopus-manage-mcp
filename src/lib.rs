@@ -1,4 +1,4 @@
-//! `calagopus-mcp` — a local MCP server for Calagopus game server panels.
+//! `calagopus-manage-mcp` — a local MCP server for Calagopus game server panels.
 //!
 //! The crate is split so that the protocol-facing surface ([`tools`]) and the panel client
 //! ([`panel`]) can be exercised by integration tests without going through a child process:
