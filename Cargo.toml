@@ -53,6 +53,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [dev-dependencies]
 axum = "0.8"
+# The protocol-layer tests (tests/protocol.rs) drive the real MCP surface over an in-process
+# `tokio::io::duplex` pipe, so the test build also needs the SDK's client half. This is
+# test-only: a normal `cargo build` never enables `client`, so the shipped binary is
+# unaffected.
+rmcp = { version = "3.5", default-features = false, features = ["client"] }
 
 [profile.release]
 opt-level = "z"

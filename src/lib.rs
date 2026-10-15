@@ -7,13 +7,18 @@
 //! Layout:
 //!
 //! * [`config`] — environment-driven configuration.
-//! * [`panel`] — HTTP client for the panel's `/api/client` API.
-//! * [`model`] — wire types for the panel and Wings responses.
-//! * [`transfer`] — the download and resumable-upload engines.
+//! * [`error`] — the actionable [`error::PanelError`] type.
+//! * [`panel`] — HTTP client for the panel's `/api/client` API: the transport plus the
+//!   per-area endpoints (`account`, `servers`, `files`, `upload`).
+//! * [`model`] — wire types for the panel and Wings responses (`server`, `files`,
+//!   `resources`, `payload`, `format`).
+//! * [`transfer`] — the download and resumable-upload engines (`download`, `upload`,
+//!   `report`).
 //! * [`tree`] — recursive directory listing and ASCII rendering.
 //! * [`localfs`] — the local path sandbox.
 //! * [`remotepath`] — remote POSIX path handling.
-//! * [`tools`] — MCP tool definitions and result rendering.
+//! * [`tools`] — the MCP surface: the tool catalogues (`panel_info`, `servers`, `files`),
+//!   their argument and result types, and the shared rendering helpers.
 
 pub mod config;
 pub mod error;

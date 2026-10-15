@@ -121,15 +121,19 @@ calagopus-mcp/
 │   ├── main.rs        stdio entry point, CLI modes, logging to stderr
 │   ├── lib.rs         module wiring so integration tests can drive the real tools
 │   ├── config.rs      environment parsing, `~` expansion and URL normalization
-│   ├── panel.rs       HTTP client for /api/client (auth, error mapping, transfers)
-│   ├── model.rs       wire types for panel and Wings responses
-│   ├── transfer.rs    download and resumable-upload engines
+│   ├── error.rs       actionable error types
+│   ├── panel/         HTTP client for /api/client: transport + account/servers/files/upload
+│   ├── model/         wire types for panel and Wings responses (server/files/resources/…)
+│   ├── transfer/      download and resumable-upload engines (download/upload/report)
+│   ├── tools/         the nine MCP tools and their rendering (panel_info/servers/files/…)
 │   ├── tree.rs        recursive listing and ASCII rendering
 │   ├── localfs.rs     local path sandbox
-│   ├── remotepath.rs  remote POSIX path handling
-│   ├── error.rs       actionable error types
-│   └── tools.rs       the nine MCP tools and their rendering
-├── tests/mock_panel.rs   integration tests against a mock panel + node daemon
+│   └── remotepath.rs  remote POSIX path handling
+├── tests/
+│   ├── common/        mock panel + node daemon and the harness, shared by every test file
+│   ├── panel.rs  servers.rs  power.rs  commands_logs.rs
+│   ├── file_tree.rs  download.rs  upload.rs  registration.rs
+│   └── protocol.rs    the MCP surface driven over an in-process duplex transport
 ├── scripts/
 │   ├── smoke-test.mjs    drives the built exe over real MCP stdio
 │   └── crates-mirror.mjs optional offline-build workaround
@@ -168,10 +172,13 @@ Notes for anyone reproducing the build:
 
 ## Testing
 
-* `cargo test` runs the unit tests plus `tests/mock_panel.rs`, which starts a mock panel and
-  node daemon with `axum` and drives the real tool implementations against it — the tool
-  catalogue, transfers, power transitions, error mapping and the local sandbox all go through
-  the actual HTTP contract rather than our own assumptions.
+* `cargo test` runs the unit tests plus the integration suite under `tests/`. `tests/common/`
+  starts a mock panel and node daemon with `axum` and holds a harness that points the real
+  tool implementations at it, so the tool catalogue, transfers, power transitions, error
+  mapping and the local sandbox all go through the actual HTTP contract rather than our own
+  assumptions. The themed files call the tools directly; `tests/protocol.rs` additionally
+  drives the real MCP surface over a `tokio::io::duplex` pipe with an rmcp client, covering
+  tool registration, JSON Schema generation, `tools/call` dispatch and tool-level errors.
 * `scripts/smoke-test.mjs` drives the built binary over real MCP stdio, first against the mock
   panel and then, with `--panel-url`/`--api-key`, against a real one.
 

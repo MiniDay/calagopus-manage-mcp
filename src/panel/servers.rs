@@ -1,0 +1,115 @@
+//! Server endpoints: listing, details, resources, power, commands and logs.
+
+use reqwest::Method;
+
+use crate::error::{PanelError, Result};
+use crate::model::{
+    CommandPayload, Pagination, PowerPayload, ResourceUsage, ResourcesEnvelope, Server,
+    ServerEnvelope, ServersEnvelope,
+};
+
+use super::ansi::strip_ansi;
+use super::{PanelClient, map_status, transport_error};
+
+impl PanelClient {
+    /// List servers visible to the key.
+    pub async fn list_servers(
+        &self,
+        search: Option<&str>,
+        page: i64,
+        per_page: i64,
+    ) -> Result<Pagination<Server>> {
+        let mut request = self.request(Method::GET, "/servers").query(&[
+            ("page", page.to_string()),
+            ("per_page", per_page.to_string()),
+        ]);
+        if let Some(search) = search {
+            request = request.query(&[("search", search)]);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
+        let envelope: ServersEnvelope = self.decode(response, Some("servers.read")).await?;
+        Ok(envelope.servers)
+    }
+
+    /// Fetch one server by UUID, UUID prefix, or short identifier.
+    pub async fn server(&self, server: &str) -> Result<Server> {
+        let response = self
+            .request(Method::GET, &format!("/servers/{server}"))
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
+        let envelope: ServerEnvelope = self.decode(response, None).await?;
+        Ok(envelope.server)
+    }
+
+    /// Fetch live resource usage, if the node daemon has reported any.
+    pub async fn resources(&self, server: &str) -> Result<Option<ResourceUsage>> {
+        let response = self
+            .request(Method::GET, &format!("/servers/{server}/resources"))
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
+
+        match map_status(self.base.clone(), response, None).await {
+            Ok(response) => match response.json::<ResourcesEnvelope>().await {
+                Ok(envelope) => Ok(Some(envelope.resources)),
+                Err(err) => Err(PanelError::Malformed {
+                    detail: format!("could not decode the resource usage payload ({err})"),
+                }),
+            },
+            // A node that has never reported usage answers 404; that is not an error for us.
+            Err(PanelError::NotFound { .. }) => Ok(None),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Send a power action. `action` is one of `start`, `stop`, `restart`, `kill`.
+    pub async fn power(&self, server: &str, action: &str) -> Result<()> {
+        let permission = match action {
+            "start" => "control.start",
+            "stop" | "kill" => "control.stop",
+            "restart" => "control.restart",
+            _ => "control.start",
+        };
+        let response = self
+            .request(Method::POST, &format!("/servers/{server}/power"))
+            .json(&PowerPayload { action })
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
+        self.accept_empty(response, Some(permission)).await
+    }
+
+    /// Send one console line to the server.
+    pub async fn send_command(&self, server: &str, command: &str) -> Result<()> {
+        let response = self
+            .request(Method::POST, &format!("/servers/{server}/command"))
+            .json(&CommandPayload { command })
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
+        self.accept_empty(response, Some("control.console")).await
+    }
+
+    /// Read the last `lines` console lines (the panel caps this at 1000).
+    pub async fn logs(&self, server: &str, lines: u32) -> Result<String> {
+        let response = self
+            .request(Method::GET, &format!("/servers/{server}/logs"))
+            .query(&[("lines", lines.to_string())])
+            .send()
+            .await
+            .map_err(|e| transport_error(&self.base, e))?;
+        let response =
+            map_status(self.base.clone(), response, Some("control.read-console")).await?;
+        let text = response.text().await.map_err(|e| PanelError::Malformed {
+            detail: format!("could not read the log response body ({e})"),
+        })?;
+        // The panel's live console carries the terminal colours the server wrote. They are
+        // noise for an agent reading the text, and both the logs tool and the command
+        // read-back come through here, so strip them once at the source.
+        Ok(strip_ansi(&text))
+    }
+}
