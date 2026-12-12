@@ -1,3 +1,5 @@
+[简体中文](usage.zh.md)
+
 # Using calagopus-manage-mcp
 
 This page is for anyone who just wants the tools working in their MCP client: install,

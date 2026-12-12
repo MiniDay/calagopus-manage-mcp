@@ -1,3 +1,5 @@
+[简体中文](tools.zh.md)
+
 # Tools
 
 Nine tools, all named `calagopus_*`. Every one returns a readable text block **and** the same

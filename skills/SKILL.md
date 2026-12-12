@@ -3,6 +3,8 @@ name: calagopus-panel
 description: Use when the user wants to operate a Calagopus game server panel — start, stop or restart a server, send it a console command, check whether it is up, read its logs, browse its files, or move files between this machine and the server — through the mcp__calagopus__* tools. Also use when one of those tools fails and the failure needs interpreting for the user.
 ---
 
+[简体中文](SKILL.zh.md)
+
 # Operating a Calagopus server
 
 Nine `mcp__calagopus__*` tools drive one Calagopus panel over its client API. They own

@@ -1,3 +1,5 @@
+[简体中文](introduction.zh.md)
+
 # How calagopus-manage-mcp works
 
 For developers, maintainers, and anyone curious about the internals. If you just want the

@@ -1,3 +1,5 @@
+[简体中文](README.zh.md)
+
 # calagopus-manage-mcp
 
 A local MCP server that lets an AI agent drive a **Calagopus** game server panel: power
