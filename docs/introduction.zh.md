@@ -96,7 +96,7 @@ calagopus-manage-mcp/
 │   ├── file_tree.rs  download.rs  upload.rs  registration.rs
 │   └── protocol.rs    通过进程内双工通道测试 MCP 接口
 ├── scripts/
-│   ├── smoke-test.mjs    通过实际的 MCP stdio 测试构建产物
+│   ├── smoke-test.py     通过实际的 MCP stdio 测试构建产物
 │   └── crates-mirror.mjs 可选的离线构建替代方案
 ├── skills/SKILL.md       供调用工具的智能体使用的操作指南
 ├── docs/                项目文档
@@ -112,7 +112,7 @@ cargo build --release      # target/release/calagopus-manage-mcp.exe
 cargo test                 # 单元测试和模拟面板集成测试
 cargo clippy --all-targets
 cargo fmt --all
-node scripts/smoke-test.mjs
+python scripts/smoke-test.py
 ```
 
 - **检出路径应只包含 ASCII 字符。** 如果输出路径包含非 ASCII 字符，MSVC 的 `cl.exe` 会报 `D8050 … c1.dll`，导致需要编译 C 代码的依赖构建失败。
@@ -123,7 +123,7 @@ node scripts/smoke-test.mjs
 ## 测试
 
 - `cargo test` 运行单元测试及 `tests/` 下的集成测试。`tests/common/` 使用 `axum` 启动模拟面板和节点守护进程，并让实际的工具实现访问它们。工具目录、文件传输、启停状态变化、错误映射和本地沙箱都通过实际的 HTTP 接口形式接受测试。各主题的测试文件直接调用工具，`tests/protocol.rs` 还通过 `tokio::io::duplex` 通道使用 rmcp 客户端调用真实的 MCP 接口，覆盖工具注册、JSON Schema 生成、`tools/call` 分发和工具级错误。
-- `scripts/smoke-test.mjs` 通过实际的 MCP stdio 连接测试构建出的可执行文件。默认使用模拟面板，传入 `--panel-url` 和 `--api-key` 则可对实际面板进行测试。
+- `scripts/smoke-test.py` 使用 Python 标准库，通过 MCP stdio 测试构建出的可执行文件。默认使用模拟面板，传入 `--panel-url` 和 `--api-key` 可以对实际面板运行只读检查。发布 CI 使用 Python 3.15.2。
 
 ## 许可证
 

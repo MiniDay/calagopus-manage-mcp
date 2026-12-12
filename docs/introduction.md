@@ -148,7 +148,7 @@ calagopus-manage-mcp/
 │   ├── file_tree.rs  download.rs  upload.rs  registration.rs
 │   └── protocol.rs    the MCP surface driven over an in-process duplex transport
 ├── scripts/
-│   ├── smoke-test.mjs    drives the built exe over real MCP stdio
+│   ├── smoke-test.py     drives the built exe over real MCP stdio
 │   └── crates-mirror.mjs optional offline-build workaround
 ├── skills/SKILL.md       operating guide for the agent using the tools
 ├── docs/                 this documentation
@@ -164,7 +164,7 @@ cargo build --release      # target/release/calagopus-manage-mcp.exe
 cargo test                 # unit tests + mock-panel integration tests
 cargo clippy --all-targets
 cargo fmt --all
-node scripts/smoke-test.mjs
+python scripts/smoke-test.py
 ```
 
 Notes for anyone reproducing the build:
@@ -192,8 +192,9 @@ Notes for anyone reproducing the build:
   assumptions. The themed files call the tools directly; `tests/protocol.rs` additionally
   drives the real MCP surface over a `tokio::io::duplex` pipe with an rmcp client, covering
   tool registration, JSON Schema generation, `tools/call` dispatch and tool-level errors.
-* `scripts/smoke-test.mjs` drives the built binary over real MCP stdio, first against the mock
-  panel and then, with `--panel-url`/`--api-key`, against a real one.
+* `scripts/smoke-test.py` uses the Python standard library to drive the built binary over MCP
+  stdio. It uses the mock panel by default. Pass `--panel-url` and `--api-key` to run the
+  read-only checks against a real panel. Release CI uses Python 3.15.2.
 
 ## License
 
