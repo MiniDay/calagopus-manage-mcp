@@ -95,6 +95,27 @@ pub struct LogsOut {
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SnapshotLogsOut {
+    /// Absolute path of the file that was written.
+    pub file_path: String,
+    /// Number of trailing lines that were requested from the panel.
+    pub requested_lines: u32,
+    /// Number of lines actually written to the file.
+    pub written_lines: usize,
+    /// True when fewer lines were written than requested, usually because the panel's
+    /// console buffer holds less history than that.
+    pub short_of_request: bool,
+    /// Capture time as RFC 3339 with the local UTC offset.
+    pub captured_at: String,
+    /// Size of the written file in bytes.
+    pub bytes: u64,
+    /// True when a file of that name already existed and was replaced.
+    pub overwritten: bool,
+    /// Server the log came from.
+    pub server: String,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct TreeOut {
     /// Remote root the tree was built from.
     pub root: String,

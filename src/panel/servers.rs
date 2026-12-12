@@ -95,7 +95,19 @@ impl PanelClient {
     }
 
     /// Read the last `lines` console lines (the panel caps this at 1000).
+    ///
+    /// Terminal escape sequences are removed, because this feeds text an agent reads.
     pub async fn logs(&self, server: &str, lines: u32) -> Result<String> {
+        Ok(strip_ansi(&self.logs_raw(server, lines).await?))
+    }
+
+    /// Read the last `lines` console lines exactly as the panel sent them.
+    ///
+    /// The snapshot tool stores this verbatim: a log file is read by local analysis tools,
+    /// and colour codes, carriage returns and cursor controls are part of the bytes the
+    /// server actually wrote. Cleaning those up is a local decision, not one to make before
+    /// the file exists.
+    pub async fn logs_raw(&self, server: &str, lines: u32) -> Result<String> {
         let response = self
             .request(Method::GET, &format!("/servers/{server}/logs"))
             .query(&[("lines", lines.to_string())])
@@ -104,12 +116,8 @@ impl PanelClient {
             .map_err(|e| transport_error(&self.base, e))?;
         let response =
             map_status(self.base.clone(), response, Some("control.read-console")).await?;
-        let text = response.text().await.map_err(|e| PanelError::Malformed {
+        response.text().await.map_err(|e| PanelError::Malformed {
             detail: format!("could not read the log response body ({e})"),
-        })?;
-        // The panel's live console carries the terminal colours the server wrote. They are
-        // noise for an agent reading the text, and both the logs tool and the command
-        // read-back come through here, so strip them once at the source.
-        Ok(strip_ansi(&text))
+        })
     }
 }

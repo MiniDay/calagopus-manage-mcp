@@ -26,7 +26,7 @@ do, and copy the value immediately — it is shown exactly once.
 | Stop / kill | `control.stop` | `calagopus_server_power` |
 | Restart | `control.restart` | `calagopus_server_power` |
 | Send console commands | `control.console` | `calagopus_server_command` |
-| Read the console / logs | `control.read-console` | `calagopus_server_logs`, command read-back |
+| Read the console / logs | `control.read-console` | `calagopus_server_logs`, `calagopus_server_snapshot_logs`, command read-back |
 | Browse files | `files.read` | `calagopus_server_files_tree`, transfers |
 | Read file contents | `files.read-content` | `calagopus_server_download` |
 | Create files / upload / mkdir | `files.create` | `calagopus_server_upload` |
@@ -105,6 +105,12 @@ Set `CALAGOPUS_LOCAL_ROOT` when you want to restrict uploads and downloads to sp
 directories, or when the client's launch directory differs from the directory you want to
 use. Call `calagopus_panel_info` and check `local_roots` to see the active roots.
 
+`calagopus_server_snapshot_logs` always resolves `save_dir` against the process working
+directory (that is what makes `rg logs/` find a snapshot), and additionally requires the result
+to be inside one of the roots above. With the default root — the working directory — both rules
+are the same. If you set a root elsewhere, a snapshot is refused with an error naming it; add
+the working directory to `CALAGOPUS_LOCAL_ROOT` to allow snapshots there.
+
 For stdio, the MCP client launches the server as a subprocess. Each client determines the
 working directory, environment, and number of server instances.
 
@@ -144,7 +150,14 @@ Two consequences worth planning for:
   down. `start` and `kill` are not restricted this way.
 * **Logs are bounded twice.** The panel caps at 1000 lines; `max_chars` (default 20000)
   keeps the *newest* characters when the tail is longer, so a chatty server cannot swallow
-  the context window. Terminal colour codes are stripped from console text.
+  the context window. Terminal colour codes are stripped by default; pass `strip_ansi: false`
+  to either log tool to keep the console exactly as the server wrote it.
+* **Snapshots are local files.** `calagopus_server_snapshot_logs` writes the console tail to
+  `{server}-yyyy-mm-dd hh-mm-ss-sss.log` under `save_dir` (default `logs`), relative to the
+  working directory, and returns the absolute path so `rg`, `grep` or an editor can search it.
+  Complete lines and stack traces are kept; terminal escapes are stripped by default and kept
+  verbatim with `strip_ansi: false`. An existing file of the same name is overwritten.
+  `save_dir` must be relative and must resolve inside the working directory.
 * **A console command needs a live container (not necessarily a booted game).** The panel
   accepts `/command` while the server is `starting` or `running`; only once it is `offline`
   does it refuse, answering a bare HTTP 500 that this MCP annotates with the likely cause.
@@ -157,7 +170,8 @@ Two consequences worth planning for:
   kept, so "download this into that folder" behaves the way it reads.
 * **Nothing is overwritten by default.** Existing local files are skipped on download and
   existing remote files are skipped on upload, with a per-file report. Pass
-  `overwrite: true` to replace them.
+  `overwrite: true` to replace them. Log snapshots are the one exception: their name carries
+  the capture time, and a same-named file is replaced on purpose.
 * **Transfer results are machine-readable.** `files_done`, `files_skipped`, `files_failed`
   and `bytes` are counters, and `outcomes` holds one entry per file with its own status and
   error text — no need to parse the summary line.

@@ -7,7 +7,7 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 
 # 操作 Calagopus 服务器
 
-九个 `mcp__calagopus__*` 工具通过客户端 API 操作**一个 Calagopus 面板**。它们支持服务器启停、控制台、日志和文件操作。用户、节点、Egg 和备份等管理操作请引导用户在面板界面中完成。
+十个 `mcp__calagopus__*` 工具通过客户端 API 操作**一个 Calagopus 面板**。它们支持服务器启停、控制台、日志和文件操作。用户、节点、Egg 和备份等管理操作请引导用户在面板界面中完成。
 
 ## 从哪里开始
 
@@ -35,7 +35,11 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 
 ### 排查崩溃或查看输出
 
-调用 `mcp__calagopus__calagopus_server_logs` 并传入 `lines`。从日志**末尾**开始查看，最后几行通常就能找到线索，例如堆栈跟踪、`OutOfMemoryError` 或插件缺失。引用相关的 3 至 10 行即可。只有 `truncated` 标记显示输出被截断时，才提高 `max_chars`。
+调用 `mcp__calagopus__calagopus_server_logs` 并传入 `lines`。从日志**末尾**开始查看，最后几行通常就能找到线索，例如堆栈跟踪、`OutOfMemoryError` 或插件缺失。引用相关的 3 至 10 行即可。只有 `truncated` 标记显示输出被截断时，才提高 `max_chars`。颜色控制字符默认会被移除；只有确实需要查看终端转义序列本身时，才设置 `strip_ansi: false`。
+
+### 日志太长，或需要多次检索
+
+改用快照，不必把整段日志放进对话。调用 `mcp__calagopus__calagopus_server_snapshot_logs` 并传入 `lines`，工具会把日志写入工作目录下的 `logs/<服务器名>-<时间戳>.log`（也可用相对路径 `save_dir` 指定子目录），并返回绝对路径 `file_path`。随后用本地工具检索该文件，例如 `rg -n "exception|OutOfMemory" "<file_path>"`，只引用找到的内容。`short_of_request: true` 表示面板缓冲区不足请求行数：采集是完整的，只是更短。终端颜色控制字符默认会被移除；只有转义序列本身是证据时，才传入 `strip_ansi: false`。
 
 ### 发送命令并查看输出
 
@@ -63,6 +67,7 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 | `settled: false`（启停操作） | 请求已被接受，但等待结束时尚未观察到预期状态。若备注说明面板既未报告状态变化，也未报告运行时长重置，请告知用户面板已停止更新状态。 |
 | `missing_capabilities`（状态） | 密钥无法执行的操作，每项都列出所需的权限。 |
 | `truncated: true`（日志、目录树） | 已触及限制。文本受 `max_chars` 限制，目录树受 `depth` 或 `max_entries` 限制。 |
+| `short_of_request: true`（快照） | 面板控制台缓冲区不足请求行数。`written_lines` 是实际保存的行数，并非失败。 |
 | `notes`（传输、目录树） | 记录无法列出的目录、因是符号链接而被跳过的文件，以及已触及的限制。 |
 | 传输报告中的 `[FAIL]` 行 | 显示失败的文件及原因。其他文件仍可继续传输。 |
 
@@ -88,4 +93,5 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 - **`CALAGOPUS_READ_ONLY` 可能已开启。** 开启时，工具目录中不会显示启停、控制台命令和上传工具。只读工具仍可使用。
 - **启停操作和上传会更改用户的服务器。** 按用户的请求执行启停操作或发送控制台命令。需要恢复运行时优先使用 `restart`。`kill` 可能丢失未保存的数据，涉及此操作时应向用户说明。
 - **传输会访问用户的磁盘。** 在沙箱内操作。较大的传输优先使用 `dry_run`，仅在用户要求覆盖时开启 `overwrite`。
+- **快照同样会写入文件。** `save_dir` 必须是工作目录内的相对路径，否则工具会拒绝。同名快照被覆盖是预期行为。
 - **回复中不得粘贴 API 密钥。** 使用“已配置的密钥”指代。

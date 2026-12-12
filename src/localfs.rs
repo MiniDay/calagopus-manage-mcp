@@ -130,6 +130,33 @@ impl LocalSandbox {
     }
 }
 
+/// Require that `path` resolves inside `base`, then return it with `.` and `..` collapsed.
+///
+/// This is for tools whose own boundary is narrower than the configured [`LocalSandbox`]
+/// roots — a log snapshot must stay inside the working directory whatever the roots are.
+/// The candidate's longest existing prefix is canonicalized, so a symlink pointing out of
+/// `base` is refused before anything is written to it.
+pub fn ensure_within(base: &Path, path: &Path, label: &str) -> Result<PathBuf> {
+    let normalized = lexical_normalize(path);
+    let base = std::fs::canonicalize(base).map_err(|error| PanelError::Local {
+        detail: format!("could not resolve {label} base {}: {error}", base.display()),
+    })?;
+    let base = strip_verbatim(base);
+
+    let probe = canonicalize_existing_prefix(&normalized);
+    if !path_starts_with(&probe, &base) {
+        return Err(PanelError::Invalid {
+            detail: format!(
+                "`{label}` resolves to {} which is outside {}.\n\
+                 Pass a relative path that stays inside it.",
+                probe.display(),
+                base.display()
+            ),
+        });
+    }
+    Ok(normalized)
+}
+
 /// Platform-aware prefix check. Windows paths compare case-insensitively.
 fn path_starts_with(path: &Path, root: &Path) -> bool {
     if cfg!(windows) {

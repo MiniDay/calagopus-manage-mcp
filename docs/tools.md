@@ -2,7 +2,7 @@
 
 # Tools
 
-Nine tools, all named `calagopus_*`. Every one returns a readable text block **and** the same
+Ten tools, all named `calagopus_*`. Every one returns a readable text block **and** the same
 data as structured content; the fields listed below are the structured ones.
 
 `server` accepts a full UUID, an eight-character short id, or the exact server name
@@ -17,6 +17,7 @@ data as structured content; the fields listed below are the structured ones.
 | [`calagopus_server_power`](#calagopus_server_power) | `start` / `stop` / `restart` / `kill`, waiting for the server to actually reach the expected state. |
 | [`calagopus_server_command`](#calagopus_server_command) | Sends one console line, optionally reading the console back. |
 | [`calagopus_server_logs`](#calagopus_server_logs) | Tail of the console log. |
+| [`calagopus_server_snapshot_logs`](#calagopus_server_snapshot_logs) | Writes the console tail to a local file for searching with `rg`. |
 | [`calagopus_server_files_tree`](#calagopus_server_files_tree) | Remote directory tree with sizes. |
 | [`calagopus_server_download`](#calagopus_server_download) | Downloads a file or directory to local disk. |
 | [`calagopus_server_upload`](#calagopus_server_upload) | Uploads a local file or directory to the server. |
@@ -94,9 +95,37 @@ Reads the tail of the console log. Works whether the server is running or stoppe
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `lines` | `100` | Trailing lines to read, 1–1000. |
+| `strip_ansi` | `true` | Remove terminal escape sequences (colours, cursor controls). `false` returns the console exactly as the server wrote it. |
 | `max_chars` | `20000` | Character budget for the returned text; the *newest* characters are kept when the log is longer. `0` disables truncation. |
 
 Returns `server`, `lines_requested`, `lines_returned`, `truncated`, `content`.
+
+## `calagopus_server_snapshot_logs`
+
+Writes the tail of the console log to a UTF-8 file inside the working directory and returns the
+file's absolute path, so `rg`, `grep` or an editor can search it without putting the whole log
+into the context window. Works whether the server is running or stopped, and requires
+`control.read-console`.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `lines` | `1000` | Trailing lines to capture, 1–1000. |
+| `strip_ansi` | `true` | Remove terminal escape sequences (colours, cursor controls). `false` stores the console exactly as the server wrote it. |
+| `save_dir` | `logs` | Subdirectory of the working directory to write into. Must be relative, and must resolve inside the working directory. |
+
+Returns `file_path` (absolute), `requested_lines`, `written_lines`, `short_of_request`,
+`captured_at`, `bytes`, `overwritten`, `server`. `captured_at` is RFC 3339 with the local UTC
+offset, e.g. `2026-12-13T00:46:34.123+08:00`.
+
+The file is named `{server}-yyyy-mm-dd hh-mm-ss-sss.log`; a file of that name is overwritten.
+Complete lines and stack traces are always kept. Terminal escape sequences are stripped by
+default; pass `strip_ansi: false` to store the console exactly as the server wrote it, colours
+and cursor controls included. `short_of_request: true` means the panel's console buffer held
+fewer lines than were asked for, and `written_lines` is the count that was actually saved.
+
+When `CALAGOPUS_LOCAL_ROOT` is set, the snapshot must also be inside one of those roots. The
+working directory is the default root, so this only matters if the root points elsewhere; the
+error names the fix.
 
 ## `calagopus_server_files_tree`
 

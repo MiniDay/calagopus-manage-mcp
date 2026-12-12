@@ -40,13 +40,14 @@ async fn connect(harness: &Harness) -> RunningService<RoleClient, ()> {
 }
 
 /// The catalogue in writable mode, in the order the tool docs present it.
-const ALL_TOOLS: [&str; 9] = [
+const ALL_TOOLS: [&str; 10] = [
     "calagopus_panel_info",
     "calagopus_list_servers",
     "calagopus_server_status",
     "calagopus_server_power",
     "calagopus_server_command",
     "calagopus_server_logs",
+    "calagopus_server_snapshot_logs",
     "calagopus_server_files_tree",
     "calagopus_server_download",
     "calagopus_server_upload",

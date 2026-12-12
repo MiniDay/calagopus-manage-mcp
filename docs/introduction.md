@@ -30,10 +30,11 @@ Three independent layers, in decreasing order of importance:
    cannot stop anything, whatever the agent asks for.
 2. **`CALAGOPUS_READ_ONLY`** removes the three mutating tools from the catalogue entirely, so
    they do not even appear to the model.
-3. **The local path sandbox.** After resolving symlinks and `..`, upload and download tools
-   only access paths within the allowed roots. The MCP process's working directory is the
-   default root, and `CALAGOPUS_LOCAL_ROOT` can specify other directories. A refusal explains
-   which directories are allowed.
+3. **The local path sandbox.** After resolving symlinks and `..`, upload, download and log
+   snapshot tools only access paths within the allowed roots. The MCP process's working directory
+   is the default root, and `CALAGOPUS_LOCAL_ROOT` can specify other directories. A snapshot is
+   further confined to the working directory itself. A refusal explains which directories are
+   allowed.
 
 Layers 1 and 2 protect the **remote server**; layer 3 is the only one that protects the
 **machine the agent runs on**, against a prompt-injected agent uploading local secrets to the
@@ -95,10 +96,19 @@ uptime reset. Both live in the same `/resources` response, so the extra signal i
 panel that reports neither ends as `settled: false` with a note saying so, and the wait always
 ends at its deadline (default 180 s, capped at 300), so a stuck panel cannot hold a call open.
 
-**Console text is stripped of ANSI escapes.** The panel's live console carries the colours the
-server wrote. `PanelClient::logs` strips CSI, OSC and charset sequences on the way out, so
-both the logs tool and the command read-back are clean; the helper is hand-written to keep the
-dependency list unchanged.
+**Console text is stripped of ANSI escapes by default.** The panel's live console carries the
+colours the server wrote. `PanelClient::logs` strips CSI, OSC and charset sequences on the way
+out; the helper is hand-written to keep the dependency list unchanged. `PanelClient::logs_raw`
+is the same request without that step. Both log tools take `strip_ansi` (default true) and pick
+the matching call, so an agent reading text gets clean output while a snapshot for local
+analysis can keep the exact bytes when the caller asks for them.
+
+**Snapshots are confined twice.** `calagopus_server_snapshot_logs` resolves `save_dir` against
+the process working directory — not the sandbox root — because `rg logs/` in the project is the
+whole point. The resolved path must stay inside that directory after `.`/`..` collapse and
+symlink resolution, and must also be inside the configured `CALAGOPUS_LOCAL_ROOT`. The server
+name is the only panel-supplied part of the path, so it is reduced to a single safe component
+before the file name is built.
 
 **Uploads resume.** They use the daemon's resumable protocol (`HEAD` for the current offset,
 then chunked `PATCH` with `Upload-Offset` / `Upload-Length` / `Upload-Complete`), including
@@ -127,13 +137,14 @@ calagopus-manage-mcp/
 │   ├── panel/         HTTP client for /api/client: transport + account/servers/files/upload
 │   ├── model/         wire types for panel and Wings responses (server/files/resources/…)
 │   ├── transfer/      download and resumable-upload engines (download/upload/report)
-│   ├── tools/         the nine MCP tools and their rendering (panel_info/servers/files/…)
+│   ├── tools/         the ten MCP tools and their rendering (panel_info/servers/files/…)
 │   ├── tree.rs        recursive listing and ASCII rendering
 │   ├── localfs.rs     local path sandbox
+│   ├── snapshot.rs    log snapshot paths, naming and the UTF-8 write
 │   └── remotepath.rs  remote POSIX path handling
 ├── tests/
 │   ├── common/        mock panel + node daemon and the harness, shared by every test file
-│   ├── panel.rs  servers.rs  power.rs  commands_logs.rs
+│   ├── panel.rs  servers.rs  power.rs  commands_logs.rs  snapshot_logs.rs
 │   ├── file_tree.rs  download.rs  upload.rs  registration.rs
 │   └── protocol.rs    the MCP surface driven over an in-process duplex transport
 ├── scripts/

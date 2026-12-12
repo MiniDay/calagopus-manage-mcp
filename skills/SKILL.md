@@ -7,7 +7,7 @@ description: Use when the user wants to operate a Calagopus game server panel �
 
 # Operating a Calagopus server
 
-Nine `mcp__calagopus__*` tools drive one Calagopus panel over its client API. They own
+Ten `mcp__calagopus__*` tools drive one Calagopus panel over its client API. They own
 power state, the console, logs and files for **one panel**; they do not cover panel
 administration (users, nodes, eggs, backups). For those, point the user at the panel UI.
 
@@ -59,7 +59,19 @@ in `stopping` forever. A server wedged in `starting` or `stopping` is brought do
 `mcp__calagopus__calagopus_server_logs` with `lines`. Read from the **end**: the mistake is
 usually in the last few lines (a stack trace, `OutOfMemoryError`, a missing plugin). Quote the
 relevant 3–10 lines rather than the whole tail, and raise `max_chars` only if a `truncated`
-flag says output was cut.
+flag says output was cut. Colour codes are stripped by default; set `strip_ansi: false` only if
+the terminal escapes are themselves what you need to see.
+
+### The log is too big to read, or you will search it more than once
+
+Snapshot it instead of pulling it into the conversation.
+`mcp__calagopus__calagopus_server_snapshot_logs` with `lines` writes the tail to
+`logs/<server>-<timestamp>.log` (or a relative `save_dir` of your choice) inside the working
+directory and returns the absolute `file_path`. Then search the file with local tools — for
+example `rg -n "exception|OutOfMemory" "<file_path>"` — and quote only what you found.
+`short_of_request: true` means the console held fewer lines than requested: the capture is
+complete, just shorter. Terminal colour codes are stripped by default; pass
+`strip_ansi: false` only when the escapes themselves are the evidence.
 
 ### Send a command and see the answer
 
@@ -97,6 +109,7 @@ Every tool returns readable text plus the same data as structured content.
 | `settled: false` (power) | The transition was still running at the end of the wait. Not a failure. When the note says the panel reported neither a state change nor a reset uptime, the panel stopped updating its state — say that instead of assuming the action worked. |
 | `missing_capabilities` (status) | Actions this key cannot perform, each naming the permission it needs. |
 | `truncated: true` (logs, tree) | A limit was hit: `max_chars` for text, `depth`/`max_entries` for the tree. |
+| `short_of_request: true` (snapshot) | The panel's console buffer held fewer lines than were asked for. `written_lines` is what was saved; nothing failed. |
 | `notes` (transfers, tree) | Directories that could not be listed, files skipped as symlinks, limits reached. |
 | `[FAIL]` lines in a transfer report | Per-file failures with the reason; other files still transferred. |
 
@@ -129,4 +142,6 @@ blindly.
   unsaved data — mention that when it comes up.
 - **Transfers touch the user's disk.** Keep them inside the sandbox, prefer `dry_run` for
   anything large, and leave `overwrite` off unless asked.
+- **Snapshots write a file too.** Keep `save_dir` relative and inside the working directory;
+  the tool refuses anything else. Overwriting a same-named snapshot is intended.
 - **Never paste the API key into your reply.** Refer to it as "the configured key".

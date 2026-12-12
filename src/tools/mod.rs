@@ -42,6 +42,10 @@ use crate::panel::PanelClient;
 
 /// Characters kept from a log tail when the caller does not say otherwise.
 const DEFAULT_LOG_CHAR_BUDGET: u64 = 20_000;
+/// Lines a log snapshot captures when the caller does not say otherwise.
+const DEFAULT_SNAPSHOT_LINES: u32 = 1000;
+/// Hard ceiling the panel applies to any log tail.
+const MAX_LOG_LINES: u32 = 1000;
 /// Files listed in a transfer result before the list is summarised instead.
 const TRANSFER_OUTCOME_LIMIT: usize = 200;
 /// Seconds a power action waits for the expected state when the caller does not say.
@@ -159,6 +163,23 @@ impl CalagopusServer {
         }
     }
 
+    /// Read the console tail, keeping terminal escapes only when the caller asks for them.
+    ///
+    /// `strip_ansi` defaults to true everywhere: an agent reading text does not benefit from
+    /// colour codes, but a log snapshot for local analysis may need the exact bytes.
+    async fn read_console(
+        &self,
+        server_uuid: &str,
+        lines: u32,
+        strip_ansi: bool,
+    ) -> crate::error::Result<String> {
+        if strip_ansi {
+            self.client.logs(server_uuid, lines).await
+        } else {
+            self.client.logs_raw(server_uuid, lines).await
+        }
+    }
+
     /// Best-effort read of the current power state.
     /// Live usage — power state *and* uptime — for the wait loop, or `None` when the panel
     /// cannot be asked.
@@ -212,6 +233,11 @@ Working style:
 - `calagopus_server_status` answers \"is it up\" cheaply — prefer it over reading logs.
 - `calagopus_server_logs` reads the last n console lines; `calagopus_server_command` can read \
 the console back so a command's reply (e.g. Minecraft's `list`) becomes visible.
+- `calagopus_server_snapshot_logs` writes the same console tail to a UTF-8 file inside the \
+working directory instead of into the context window. Use it when the log is long or needs \
+repeated searching, then grep that file with local tools (`rg`) rather than reading it here.
+- Both log tools take `strip_ansi` (default true). Set it to false only when the console's \
+colour codes or cursor controls are themselves the evidence.
 - Before transferring, run `calagopus_server_files_tree` to see the remote layout, and consider \
 `dry_run: true` on download/upload to preview the exact file list.
 - Power actions wait for the expected state by default and report what they observed; a \

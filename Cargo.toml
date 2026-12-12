@@ -44,6 +44,10 @@ reqwest = { version = "0.13", default-features = false, features = [
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
+# Log snapshots are named and stamped in local time, with the offset recorded so a file
+# captured in one timezone can still be compared with one captured in another. chrono is
+# already in the dependency graph through rmcp and schemars; only the clock is enabled.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 anyhow = "1"
 thiserror = "2"
 futures-util = "0.3"

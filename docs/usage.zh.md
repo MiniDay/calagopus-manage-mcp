@@ -21,7 +21,7 @@
 | 停止或强制终止 | `control.stop` | `calagopus_server_power` |
 | 重启 | `control.restart` | `calagopus_server_power` |
 | 发送控制台命令 | `control.console` | `calagopus_server_command` |
-| 读取控制台输出或日志 | `control.read-console` | `calagopus_server_logs`、命令输出回读 |
+| 读取控制台输出或日志 | `control.read-console` | `calagopus_server_logs`、`calagopus_server_snapshot_logs`、命令输出回读 |
 | 浏览文件 | `files.read` | `calagopus_server_files_tree`、文件传输 |
 | 读取文件内容 | `files.read-content` | `calagopus_server_download` |
 | 创建文件、上传或创建目录 | `files.create` | `calagopus_server_upload` |
@@ -96,6 +96,8 @@
 
 如果希望将上传和下载限制在指定目录内，或客户端的启动目录与你希望使用的目录不同，可以显式设置 `CALAGOPUS_LOCAL_ROOT`。调用 `calagopus_panel_info` 并查看 `local_roots`，即可确认实际生效的目录。
 
+`calagopus_server_snapshot_logs` 始终以进程的工作目录为基准解析 `save_dir`，这样 `rg logs/` 才能找到快照；同时要求结果仍位于上面的某个根目录内。使用默认根目录（即工作目录）时，两条规则一致。如果把根目录设置到别处，快照会被拒绝并在错误中说明；将工作目录加入 `CALAGOPUS_LOCAL_ROOT` 即可允许在该处生成快照。
+
 MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子进程启动。工作目录、环境变量和客户端保留的实例数量均由客户端决定。因此，默认根目录取决于客户端从哪个目录启动进程。
 
 | 客户端 | 启动 MCP 服务器时使用的工作目录 |
@@ -114,11 +116,12 @@ MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子�
 - **`server` 接受服务器名称。** 完整 UUID、八位短 ID 或完整名称均可用，名称不区分大小写。可用 `calagopus_list_servers` 查看候选服务器。如果名称匹配多台服务器，错误会列出这些候选项。
 - **启停操作会等待状态变化。** `wait_seconds` 默认为 180 秒（3 分钟），上限为 300 秒。结果中的 `settled` 表示是否观察到了预期状态。`settled: false` 表示等待结束时操作仍在进行。
 - **只有服务器处于 `running` 时才会发送 `stop` 和 `restart`。** Calagopus 本身在任何状态下都接受这两项操作，但不同服务端软件对启动期间收到的停止命令有不同处理方式。Minecraft 会把命令排队，启动完成后再停止。Velocity 会丢弃 `exit` 命令，导致面板一直显示 `stopping`。因此，本工具先读取当前状态，在其他状态下会拒绝 `stop` 和 `restart` 并说明原因。可以等待服务器进入 `running`，或用 `kill` 强制终止卡住的服务器。`start` 和 `kill` 不受此状态限制。
-- **日志同时受行数和字符数限制。** 面板最多返回 1000 行。如果日志超出 `max_chars`（默认 20000），只保留最新的字符，以免日志占满上下文窗口。工具还会移除控制台中的终端颜色转义序列。
+- **日志同时受行数和字符数限制。** 面板最多返回 1000 行。如果日志超出 `max_chars`（默认 20000），只保留最新的字符，以免日志占满上下文窗口。终端颜色转义序列默认会被移除；两个日志工具都支持传入 `strip_ansi: false`，以保留服务器实际写入的控制台内容。
+- **快照保存在本地。** `calagopus_server_snapshot_logs` 会把控制台日志写入工作目录下 `save_dir`（默认 `logs`）中的 `{服务器名}-yyyy-mm-dd hh-mm-ss-sss.log`，并返回绝对路径，供 `rg`、`grep` 或编辑器检索。工具会保留完整行和堆栈跟踪；终端转义序列默认被移除，传入 `strip_ansi: false` 可原样保留。同名文件会被直接覆盖。`save_dir` 必须是相对路径，且解析后仍须位于工作目录内。
 - **发送控制台命令要求容器已启动，游戏可以仍在启动。** 面板在服务器处于 `starting` 或 `running` 时接受 `/command` 请求。服务器处于 `offline` 时，面板会返回没有详细说明的 HTTP 500，本工具会在错误中补充可能的原因。
 - **传输目录会保留原目录结构**，行为类似 `scp -r`。将 `/plugins` 下载到 `D:\out` 会写入 `D:\out\plugins\…`。以 `remote_path: "/"` 上传 `D:\cfg\plugins` 会写入 `/plugins/…`。
 - **下载单个文件时，`local_path` 可以是目录或具体文件路径。** 已存在的目录、以路径分隔符结尾的路径，以及尚不存在且无扩展名的路径（例如 `D:\backups`），都会被视为目标目录并保留远程文件名。其他路径会直接作为目标文件路径使用。
-- **默认跳过已存在的文件。** 下载会跳过已有的本地文件，上传会跳过已有的远程文件，并在逐文件报告中标明。传入 `overwrite: true` 可覆盖这些文件。
+- **默认跳过已存在的文件。** 下载会跳过已有的本地文件，上传会跳过已有的远程文件，并在逐文件报告中标明。传入 `overwrite: true` 可覆盖这些文件。日志快照是唯一例外：文件名带有采集时间，同名文件会被有意覆盖。
 - **传输结果可由程序直接读取。** `files_done`、`files_skipped`、`files_failed` 和 `bytes` 是计数值。`outcomes` 为每个文件记录状态和错误信息。
 - **`dry_run: true`** 会列出计划传输的内容，且不会更改本地或远程文件。
 - **远程路径不能包含 `..` 路径段。** 只要出现 `..`，请求就会被拒绝。

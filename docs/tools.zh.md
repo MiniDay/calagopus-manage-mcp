@@ -2,7 +2,7 @@
 
 # 工具参考
 
-项目提供九个工具，名称均以 `calagopus_*` 开头。每个工具都会同时返回可读文本和内容相同的结构化数据。下文列出的是结构化数据中的字段。
+项目提供十个工具，名称均以 `calagopus_*` 开头。每个工具都会同时返回可读文本和内容相同的结构化数据。下文列出的是结构化数据中的字段。
 
 `server` 接受完整的 UUID、八位短 ID 或完整的服务器名称，名称不区分大小写。设置了 `CALAGOPUS_DEFAULT_SERVER` 时可以省略该参数。可用 `calagopus_list_servers` 查看有哪些服务器。
 
@@ -14,6 +14,7 @@
 | [`calagopus_server_power`](#calagopus_server_power) | 执行 `start`、`stop`、`restart` 或 `kill`，并等待服务器进入预期状态。 |
 | [`calagopus_server_command`](#calagopus_server_command) | 发送一条控制台命令，可选择回读控制台输出。 |
 | [`calagopus_server_logs`](#calagopus_server_logs) | 读取最新的控制台日志。 |
+| [`calagopus_server_snapshot_logs`](#calagopus_server_snapshot_logs) | 将最新的控制台日志写入本地文件，便于用 `rg` 检索。 |
 | [`calagopus_server_files_tree`](#calagopus_server_files_tree) | 查看远程目录树及文件大小。 |
 | [`calagopus_server_download`](#calagopus_server_download) | 将文件或目录下载到本地磁盘。 |
 | [`calagopus_server_upload`](#calagopus_server_upload) | 将本地文件或目录上传到服务器。 |
@@ -78,9 +79,26 @@
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
 | `lines` | `100` | 从末尾读取的行数，范围为 1 至 1000。 |
+| `strip_ansi` | `true` | 是否移除终端转义序列（颜色、光标控制）。设为 `false` 时返回服务器实际写入的原始控制台内容。 |
 | `max_chars` | `20000` | 返回文本的字符上限。日志超出上限时保留最新的字符。设为 `0` 可禁用截断。 |
 
 返回 `server`、`lines_requested`、`lines_returned`、`truncated` 和 `content`。
+
+## `calagopus_server_snapshot_logs`
+
+将最新的控制台日志写入当前工作目录中的一个 UTF-8 文件，并返回该文件的绝对路径，以便用 `rg`、`grep` 或编辑器检索，而不必把整段日志放进上下文窗口。服务器运行时或停止后均可使用，需要 `control.read-console` 权限。
+
+| 参数 | 默认值 | 含义 |
+| --- | --- | --- |
+| `lines` | `1000` | 从末尾截取的行数，范围为 1 至 1000。 |
+| `strip_ansi` | `true` | 是否移除终端转义序列（颜色、光标控制）。设为 `false` 时保存服务器实际写入的原始控制台内容。 |
+| `save_dir` | `logs` | 当前工作目录下的子目录。必须是相对路径，且解析后仍须位于当前工作目录内。 |
+
+返回 `file_path`（绝对路径）、`requested_lines`、`written_lines`、`short_of_request`、`captured_at`、`bytes`、`overwritten` 和 `server`。`captured_at` 为带本地 UTC 偏移的 RFC 3339 时间，例如 `2026-12-13T00:46:34.123+08:00`。
+
+文件命名为 `{服务器名}-yyyy-mm-dd hh-mm-ss-sss.log`，同名文件会被直接覆盖。工具始终保留完整行和堆栈跟踪；终端转义序列默认被移除，传入 `strip_ansi: false` 可保存服务器实际写入的控制台内容，包括颜色和光标控制字符。`short_of_request: true` 表示面板的控制台缓冲区不足请求行数，实际行数以 `written_lines` 为准。
+
+设置了 `CALAGOPUS_LOCAL_ROOT` 时，快照文件还必须位于其中某个根目录内。默认根目录就是当前工作目录，因此只有把根目录配置到别处时才需要注意；出错信息会给出处理办法。
 
 ## `calagopus_server_files_tree`
 

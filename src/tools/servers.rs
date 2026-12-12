@@ -1,6 +1,7 @@
-//! `calagopus_server_status`, `calagopus_server_power`, `calagopus_server_command` and
-//! `calagopus_server_logs`.
+//! `calagopus_server_status`, `calagopus_server_power`, `calagopus_server_command`,
+//! `calagopus_server_logs` and `calagopus_server_snapshot_logs`.
 
+use chrono::Local;
 use rmcp::ErrorData as McpError;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -8,15 +9,17 @@ use rmcp::{tool, tool_router};
 
 use crate::error::PanelError;
 use crate::model::{human_bytes, human_duration_ms};
+use crate::{localfs, snapshot};
 
-use super::args::{CommandArgs, LogsArgs, PowerArgs, ServerArgs};
+use super::args::{CommandArgs, LogsArgs, PowerArgs, ServerArgs, SnapshotLogsArgs};
 use super::render::{
     console_error, limit_label, missing_capabilities, ok_json, server_limits_label, tail_chars,
     tool_error, uptime_went_backwards, yes_no,
 };
-use super::results::{CommandOut, LogsOut, PowerOut, ServerStatusOut};
+use super::results::{CommandOut, LogsOut, PowerOut, ServerStatusOut, SnapshotLogsOut};
 use super::{
-    CalagopusServer, DEFAULT_LOG_CHAR_BUDGET, DEFAULT_POWER_WAIT_SECONDS, MAX_POWER_WAIT_SECONDS,
+    CalagopusServer, DEFAULT_LOG_CHAR_BUDGET, DEFAULT_POWER_WAIT_SECONDS, DEFAULT_SNAPSHOT_LINES,
+    MAX_LOG_LINES, MAX_POWER_WAIT_SECONDS,
 };
 
 #[tool_router(router = server_router, vis = "pub(crate)")]
@@ -361,7 +364,9 @@ impl CalagopusServer {
         name = "calagopus_server_logs",
         description = "Read the last n lines of a server's console log (n between 1 and 1000, default 100). \
                        Works whether the server is running or stopped, and requires `control.read-console`. \
-                       Use it to diagnose crashes, find stack traces, or check what a command printed."
+                       Use it to diagnose crashes, find stack traces, or check what a command printed. \
+                       Terminal escape sequences are removed by default; set `strip_ansi: false` to keep \
+                       the console exactly as the server wrote it."
     )]
     pub async fn server_logs(
         &self,
@@ -372,8 +377,9 @@ impl CalagopusServer {
             Err(err) => return tool_error(err),
         };
 
-        let lines = args.lines.unwrap_or(100).clamp(1, 1000);
-        let raw = match self.client.logs(&server.uuid, lines).await {
+        let lines = args.lines.unwrap_or(100).clamp(1, MAX_LOG_LINES);
+        let strip_ansi = args.strip_ansi.unwrap_or(true);
+        let raw = match self.read_console(&server.uuid, lines, strip_ansi).await {
             Ok(raw) => raw,
             Err(err) => return tool_error(err),
         };
@@ -409,4 +415,154 @@ impl CalagopusServer {
 
         ok_json(out, text)
     }
+
+    /// Write the last n console lines to a local UTF-8 file.
+    #[tool(
+        name = "calagopus_server_snapshot_logs",
+        description = "Write the last n console lines to a UTF-8 file inside the current working \
+                       directory and return its absolute path, so the file can be searched with rg, grep or \
+                       an editor without putting the text into the context window. Full lines and stack \
+                       traces are kept; terminal escape sequences are stripped by default and kept verbatim \
+                       with `strip_ansi: false`. Files are named {server}-yyyy-mm-dd hh-mm-ss-sss.log, an \
+                       existing file of that name is overwritten, and `save_dir` may only be a relative \
+                       subdirectory that stays inside the working directory. Requires `control.read-console`."
+    )]
+    pub async fn server_snapshot_logs(
+        &self,
+        Parameters(args): Parameters<SnapshotLogsArgs>,
+    ) -> std::result::Result<CallToolResult, McpError> {
+        let server = match self.resolve_server(args.server.as_deref()).await {
+            Ok(server) => server,
+            Err(err) => return tool_error(err),
+        };
+
+        let capped = args.lines.is_some_and(|lines| lines > MAX_LOG_LINES);
+        let requested = args
+            .lines
+            .unwrap_or(DEFAULT_SNAPSHOT_LINES)
+            .clamp(1, MAX_LOG_LINES);
+
+        // The base is the process working directory — the project the agent is working in —
+        // so that `rg logs/…`, which is the whole point of a snapshot, finds the file.
+        let cwd = match std::env::current_dir() {
+            Ok(cwd) => cwd,
+            Err(error) => {
+                return tool_error(PanelError::Local {
+                    detail: format!("could not determine the working directory: {error}"),
+                });
+            }
+        };
+        let save_dir = args
+            .save_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(snapshot::DEFAULT_SAVE_DIR);
+
+        let directory = match snapshot::resolve_dir(&cwd, save_dir) {
+            Ok(directory) => directory,
+            Err(err) => return tool_error(err),
+        };
+        // The working directory is this tool's own boundary; the local sandbox is the
+        // crate-wide one. A snapshot must not be the one write that slips past the latter.
+        let directory = match self.sandbox.verify_path(&directory) {
+            Ok(directory) => directory,
+            Err(err) => return tool_error(snapshot_sandbox_error(err, &cwd)),
+        };
+
+        // Fetch first, then write: a panel that refuses the log leaves the disk untouched.
+        let strip_ansi = args.strip_ansi.unwrap_or(true);
+        let raw = match self.read_console(&server.uuid, requested, strip_ansi).await {
+            Ok(raw) => raw,
+            Err(err) => return tool_error(err),
+        };
+
+        let captured = Local::now();
+        let content = snapshot::ensure_trailing_newline(&raw);
+        let bytes = content.len() as u64;
+        let written_lines = content.lines().count();
+
+        let file_path = directory.join(snapshot::file_name(&server.name, &captured));
+        // Check the finished path too: a pre-existing symlink of that name would otherwise
+        // redirect the write somewhere else, and resolving it is what these checks do.
+        let file_path = match localfs::ensure_within(&cwd, &file_path, "snapshot file") {
+            Ok(file_path) => file_path,
+            Err(err) => return tool_error(err),
+        };
+        let file_path = match self.sandbox.verify_path(&file_path) {
+            Ok(file_path) => file_path,
+            Err(err) => return tool_error(snapshot_sandbox_error(err, &cwd)),
+        };
+
+        let overwritten = match snapshot::write_file(&file_path, &content).await {
+            Ok(overwritten) => overwritten,
+            Err(err) => return tool_error(err),
+        };
+
+        let short_of_request = written_lines < requested as usize;
+        let captured_at = snapshot::captured_at(&captured);
+
+        let mut text = format!(
+            "{} ({}) — captured {written_lines} of {requested} requested line(s)\n\
+              file:      {}\n\
+              captured:  {captured_at}\n\
+              size:      {}\n",
+            server.name,
+            server.uuid_short,
+            file_path.display(),
+            human_bytes(bytes)
+        );
+        if short_of_request {
+            text.push_str(&format!(
+                "  note:      the panel returned only {written_lines} line(s); its console buffer \
+                 holds less history than the {requested} requested\n"
+            ));
+        }
+        if capped {
+            text.push_str(&format!(
+                "  note:      `lines` was capped at {MAX_LOG_LINES}, the most the panel returns\n"
+            ));
+        }
+        if overwritten {
+            text.push_str(&format!(
+                "  note:      replaced the existing file {}\n",
+                file_path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ));
+        }
+        text.push_str(&format!(
+            "  hint:      search it with `rg -n \"<pattern>\" \"{}\"`\n",
+            file_path.display()
+        ));
+
+        let out = SnapshotLogsOut {
+            file_path: file_path.display().to_string(),
+            requested_lines: requested,
+            written_lines,
+            short_of_request,
+            captured_at,
+            bytes,
+            overwritten,
+            server: server.name.clone(),
+        };
+
+        ok_json(out, text)
+    }
+}
+
+/// Explain a sandbox refusal in this tool's terms.
+///
+/// The generic message names `CALAGOPUS_LOCAL_ROOT` but not why a path under the working
+/// directory was refused, which is the confusing part: the working directory itself is no
+/// longer inside the allowed area.
+fn snapshot_sandbox_error(error: impl std::fmt::Display, cwd: &std::path::Path) -> String {
+    format!(
+        "{error}\n\
+         Snapshots are written under the working directory ({}), which must also be inside the \
+         local allowed area. Add that directory to CALAGOPUS_LOCAL_ROOT, or launch the MCP server \
+         from a directory that is already allowed.",
+        cwd.display()
+    )
 }

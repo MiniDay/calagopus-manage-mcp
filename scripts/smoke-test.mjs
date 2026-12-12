@@ -13,8 +13,9 @@
 //
 //   node scripts/smoke-test.mjs --panel-url https://panel.example.com --api-key c7sp_...
 //       Runs the read-only tools against a real panel. Add --server <name|uuid> to also
-//       exercise status, logs, the file tree and dry-run transfers. Nothing is written
-//       and no power action is sent in this mode.
+//       exercise status, logs, a log snapshot, the file tree and dry-run transfers. No power
+//       action is sent and nothing is written to the panel; the snapshot lands in this run's
+//       scratch directory, which is removed at the end.
 //
 // Options: --exe <path>  --server <id>  --keep-going  --quiet  --show-output
 //          --local-root <dir>   use <dir> as the parent for this run's scratch space;
@@ -292,7 +293,8 @@ function createMockPanel() {
       }
       if (rest === '/command') {
         state.commands.push(payload.command);
-        log.push(`> ${payload.command}`, 'There are 2 of a max of 20 players online');
+        // The real console carries the server's colours; a green reply exercises strip_ansi.
+        log.push(`> ${payload.command}`, '\u001b[32mThere are 2 of a max of 20 players online\u001b[0m');
         return send(200, {});
       }
       if (rest === '/logs') {
@@ -531,7 +533,9 @@ async function main() {
   };
   if (MOCK_MODE) env.CALAGOPUS_DEFAULT_SERVER = 'Survival';
 
-  const child = spawn(EXE, [], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  // The child is started inside the scratch root, so relative paths — including the default
+  // destination of a log snapshot — stay inside the sandbox no matter where this script runs.
+  const child = spawn(EXE, [], { env, cwd: localRoot, stdio: ['pipe', 'pipe', 'pipe'] });
   const client = new McpClient(child);
 
   let exitCode = 0;
@@ -570,6 +574,7 @@ async function main() {
       'calagopus_server_power',
       'calagopus_server_command',
       'calagopus_server_logs',
+      'calagopus_server_snapshot_logs',
       'calagopus_server_files_tree',
       'calagopus_server_download',
       'calagopus_server_upload',
@@ -637,8 +642,84 @@ async function main() {
       });
       check('server_logs succeeds', !logs.isError, logs.text);
       check('server_logs returns structured content', logs.structured !== null, logs.text);
+      if (MOCK_MODE) {
+        const rawLogs = await client.callTool('calagopus_server_logs', { lines: 20, strip_ansi: false });
+        check(
+          'server_logs keeps ANSI when strip_ansi is false',
+          rawLogs.text.includes('\u001b['),
+          rawLogs.text,
+        );
+        check(
+          'server_logs strips ANSI by default',
+          !logs.text.includes('\u001b['),
+          logs.text,
+        );
+      }
 
-      console.log('\n[9] calagopus_server_files_tree');
+      console.log('\n[9] calagopus_server_snapshot_logs');
+      const snapshot = await client.callTool('calagopus_server_snapshot_logs', {
+        ...(realServer ? { server: realServer } : {}),
+        lines: 20,
+        save_dir: 'logs',
+      });
+      check('snapshot_logs succeeds', !snapshot.isError, snapshot.text);
+      const snapshotPath = snapshot.structured?.file_path;
+      check(
+        'snapshot_logs returns an absolute path',
+        typeof snapshotPath === 'string' && path.isAbsolute(snapshotPath),
+        String(snapshotPath),
+      );
+      check(
+        'snapshot_logs wrote the file',
+        typeof snapshotPath === 'string' && fs.existsSync(snapshotPath),
+        String(snapshotPath),
+      );
+      check(
+        'snapshot_logs keeps the {server}-yyyy-mm-dd hh-mm-ss-sss.log name',
+        typeof snapshotPath === 'string' &&
+          /^.+-\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}-\d{3}\.log$/.test(path.basename(snapshotPath)),
+        String(snapshotPath),
+      );
+      check(
+        'snapshot_logs reports the line counts',
+        snapshot.structured?.requested_lines === 20 &&
+          typeof snapshot.structured?.written_lines === 'number',
+        JSON.stringify(snapshot.structured ?? {}).slice(0, 200),
+      );
+      check(
+        'snapshot_logs records a zoned capture time',
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:Z|[+-]\d{2}:\d{2})$/.test(
+          String(snapshot.structured?.captured_at),
+        ),
+        String(snapshot.structured?.captured_at),
+      );
+      if (MOCK_MODE) {
+        check(
+          'snapshot_logs strips ANSI by default',
+          typeof snapshotPath === 'string' &&
+            fs.existsSync(snapshotPath) &&
+            !fs.readFileSync(snapshotPath, 'utf8').includes('\u001b['),
+          String(snapshotPath),
+        );
+
+        const rawSnapshot = await client.callTool('calagopus_server_snapshot_logs', {
+          ...(realServer ? { server: realServer } : {}),
+          lines: 20,
+          strip_ansi: false,
+          save_dir: 'logs/raw',
+        });
+        const rawPath = rawSnapshot.structured?.file_path;
+        check(
+          'snapshot_logs keeps ANSI when strip_ansi is false',
+          !rawSnapshot.isError &&
+            typeof rawPath === 'string' &&
+            fs.existsSync(rawPath) &&
+            fs.readFileSync(rawPath, 'utf8').includes('\u001b['),
+          rawSnapshot.text,
+        );
+      }
+
+      console.log('\n[10] calagopus_server_files_tree');
       const tree = await client.callTool('calagopus_server_files_tree', {
         ...(realServer ? { server: realServer } : {}),
         path: '/',
@@ -652,7 +733,7 @@ async function main() {
     }
 
     if (MOCK_MODE) {
-      console.log('\n[10] calagopus_server_download (dry run, then real)');
+      console.log('\n[11] calagopus_server_download (dry run, then real)');
       const dry = await client.callTool('calagopus_server_download', {
         server: 'Survival',
         remote_path: '/plugins',
@@ -691,7 +772,7 @@ async function main() {
         big.text,
       );
 
-      console.log('\n[11] calagopus_server_upload (dry run, then real)');
+      console.log('\n[12] calagopus_server_upload (dry run, then real)');
       const patchesBefore = mock.state.patches;
       const uploadDry = await client.callTool('calagopus_server_upload', {
         server: 'Survival',
@@ -735,7 +816,7 @@ async function main() {
       );
     }
 
-    console.log('\n[12] protocol hygiene');
+    console.log('\n[13] protocol hygiene');
     check('stdout carried only JSON-RPC', !client.protocolError, client.protocolError ?? '');
     check(
       'diagnostics went to stderr (not stdout)',

@@ -82,6 +82,7 @@ async fn logs_are_returned_as_a_tail() {
         .server_logs(parameters(LogsArgs {
             server: None,
             lines: Some(3),
+            strip_ansi: None,
             max_chars: Some(0),
         }))
         .await
@@ -116,6 +117,7 @@ async fn logs_are_truncated_to_the_character_budget() {
         .server_logs(parameters(LogsArgs {
             server: None,
             lines: Some(1000),
+            strip_ansi: None,
             max_chars: Some(100),
         }))
         .await
@@ -126,4 +128,49 @@ async fn logs_are_truncated_to_the_character_budget() {
     assert_eq!(structured["truncated"], true);
     assert_eq!(structured["content"].as_str().unwrap().len(), 100);
     assert!(text_of(&result).contains("older output omitted"));
+}
+
+#[tokio::test]
+async fn ansi_escapes_are_stripped_unless_the_caller_opts_out() {
+    let harness = Harness::start(&[], &["/"]).await;
+    *harness.state.log.lock().unwrap() =
+        "\u{1b}[33;1m[08:17:11 WARN]: boom\u{1b}[m\nplain line".to_string();
+
+    // The default (`strip_ansi` omitted) is the cleaned form.
+    let stripped = harness
+        .server
+        .server_logs(parameters(LogsArgs {
+            server: None,
+            lines: Some(10),
+            strip_ansi: None,
+            max_chars: Some(0),
+        }))
+        .await
+        .unwrap();
+    assert_ok(&stripped);
+    let content = structured_of(&stripped)["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!content.contains('\u{1b}'), "escape survived:\n{content}");
+    assert!(content.contains("[08:17:11 WARN]: boom"), "{content}");
+
+    // `false` is the console exactly as the server wrote it.
+    let raw = harness
+        .server
+        .server_logs(parameters(LogsArgs {
+            server: None,
+            lines: Some(10),
+            strip_ansi: Some(false),
+            max_chars: Some(0),
+        }))
+        .await
+        .unwrap();
+    assert_ok(&raw);
+    let structured = structured_of(&raw);
+    let content = structured["content"].as_str().unwrap();
+    assert!(
+        content.contains("\u{1b}[33;1m[08:17:11 WARN]: boom\u{1b}[m"),
+        "escape was removed:\n{content}"
+    );
 }

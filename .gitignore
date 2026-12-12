@@ -7,6 +7,9 @@
 # Scratch directories the smoke test creates when --local-root points outside target/
 /calagopus-manage-mcp-smoke-*
 
+# Log snapshots written by calagopus_server_snapshot_logs (default save_dir)
+/logs/
+
 # Machine-local cargo configuration, e.g. pointing at scripts/crates-mirror.mjs
 /.cargo/
 

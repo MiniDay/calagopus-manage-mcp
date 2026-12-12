@@ -106,9 +106,25 @@ pub struct LogsArgs {
     pub server: Option<String>,
     /// Number of trailing lines to read. 1–1000. Defaults to 100.
     pub lines: Option<u32>,
+    /// Remove ANSI escape sequences (colours, cursor controls) from the text. Defaults to
+    /// true; set to false to get the console exactly as the server wrote it.
+    pub strip_ansi: Option<bool>,
     /// Approximate character budget for the returned text; the most recent characters are
     /// kept when the log is longer. `0` disables truncation. Defaults to 20000.
     pub max_chars: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SnapshotLogsArgs {
+    /// Server whose console log to snapshot.
+    pub server: Option<String>,
+    /// Number of trailing lines to capture. 1–1000. Defaults to 1000.
+    pub lines: Option<u32>,
+    /// Remove ANSI escape sequences (colours, cursor controls) from the captured text.
+    /// Defaults to true; set to false to keep the console exactly as the server wrote it.
+    pub strip_ansi: Option<bool>,
+    /// Subdirectory of the working directory to write into; must be relative and stay inside it. Defaults to `logs`.
+    pub save_dir: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

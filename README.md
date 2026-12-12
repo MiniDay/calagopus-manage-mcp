@@ -3,8 +3,8 @@
 # calagopus-manage-mcp
 
 A local MCP server that lets an AI agent drive a **Calagopus** game server panel: power
-control, console commands, live status, log tails, file browsing, and download/upload between
-the machine running the agent and the server it manages.
+control, console commands, live status, log tails and log snapshots, file browsing, and
+download/upload between the machine running the agent and the server it manages.
 
 It is a single self-contained binary — no Node, Python or DLLs — and speaks MCP over **stdio**,
 so an MCP client launches it as a child process. Everything is configured with two environment
@@ -13,7 +13,7 @@ variables: the panel URL and an API key.
 ```
 MCP client ──stdio──> calagopus-manage-mcp ──HTTPS──> Calagopus panel ──> Wings ──> game server
                             │
-                            └── local disk (downloads / uploads)
+                            └── local disk (downloads / uploads / log snapshots)
 ```
 
 ## Documentation

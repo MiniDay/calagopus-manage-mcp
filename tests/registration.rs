@@ -17,6 +17,7 @@ async fn read_only_mode_hides_the_write_tools() {
     assert!(names.contains(&"calagopus_panel_info".to_string()));
     assert!(names.contains(&"calagopus_server_status".to_string()));
     assert!(names.contains(&"calagopus_server_logs".to_string()));
+    assert!(names.contains(&"calagopus_server_snapshot_logs".to_string()));
     assert!(names.contains(&"calagopus_server_download".to_string()));
     assert!(!names.contains(&"calagopus_server_power".to_string()));
     assert!(!names.contains(&"calagopus_server_command".to_string()));
@@ -34,6 +35,7 @@ async fn every_tool_is_registered_in_writable_mode() {
         "calagopus_server_power",
         "calagopus_server_command",
         "calagopus_server_logs",
+        "calagopus_server_snapshot_logs",
         "calagopus_server_files_tree",
         "calagopus_server_download",
         "calagopus_server_upload",
