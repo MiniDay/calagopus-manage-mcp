@@ -40,8 +40,8 @@ OPTIONAL ENVIRONMENT:
     CALAGOPUS_DEFAULT_SERVER       Server used when a tool omits `server`
     CALAGOPUS_LOCAL_ROOT           Directories this tool may read and write, separated by `;`
                                    (default: the working directory the client launched it in).
-                                   A leading `~` is expanded. Set it explicitly when moving
-                                   this server between MCP clients.
+                                   A leading `~` is expanded. Set this to use specific local
+                                   directories as the roots for uploads and downloads.
     CALAGOPUS_ALLOW_ANY_LOCAL_PATH Set to true to drop the local path sandbox entirely
     CALAGOPUS_READ_ONLY            Set to true to expose only the read-only tools
     CALAGOPUS_SKIP_STARTUP_CHECK   Set to true to start even when the panel is unreachable

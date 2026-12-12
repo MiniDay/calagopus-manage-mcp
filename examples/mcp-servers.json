@@ -9,8 +9,6 @@
         "CALAGOPUS_URL": "https://panel.example.com",
         "CALAGOPUS_API_KEY": "c7sp_replace_with_your_48_character_key",
 
-        "CALAGOPUS_LOCAL_ROOT": "D:\\Minecraft",
-
         "CALAGOPUS_DEFAULT_SERVER": "Survival",
         "CALAGOPUS_TIMEOUT_MS": "30000",
         "CALAGOPUS_INSECURE_TLS": "false",

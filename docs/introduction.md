@@ -30,10 +30,10 @@ Three independent layers, in decreasing order of importance:
    cannot stop anything, whatever the agent asks for.
 2. **`CALAGOPUS_READ_ONLY`** removes the three mutating tools from the catalogue entirely, so
    they do not even appear to the model.
-3. **The local path sandbox.** Download and upload paths are checked against
-   `CALAGOPUS_LOCAL_ROOT` after resolving symlinks and `..`, so the agent cannot read
-   `C:\Users\…\.ssh` or write outside the directory you chose. A refusal explains which
-   directories are allowed.
+3. **The local path sandbox.** After resolving symlinks and `..`, upload and download tools
+   only access paths within the allowed roots. The MCP process's working directory is the
+   default root, and `CALAGOPUS_LOCAL_ROOT` can specify other directories. A refusal explains
+   which directories are allowed.
 
 Layers 1 and 2 protect the **remote server**; layer 3 is the only one that protects the
 **machine the agent runs on**, against a prompt-injected agent uploading local secrets to the
@@ -104,10 +104,10 @@ dependency list unchanged.
 then chunked `PATCH` with `Upload-Offset` / `Upload-Length` / `Upload-Complete`), including
 offset resynchronisation after a `409` and token refresh after a `401`.
 
-**The sandbox defaults to the process working directory, and that is not portable.** The MCP
-specification does not define a server's working directory, so the default is only as good as
-where the client happened to launch the process. [usage.md](usage.md#where-local-paths-come-from)
-documents what each client does and why you should set `CALAGOPUS_LOCAL_ROOT` explicitly. The
+**The sandbox defaults to the process working directory.** The MCP client determines that
+directory when it starts the server. This lets transfers follow the active project when the
+client launches the server in the project directory. The [usage guide](usage.md#where-local-paths-come-from)
+describes each client's behavior and when to set `CALAGOPUS_LOCAL_ROOT`. The
 obvious protocol-level fix — asking the client for its `roots/list` — was **not** adopted:
 the MCP project deprecated roots in
 [SEP-2577](https://modelcontextprotocol.io/seps/2577-deprecate-roots-sampling-and-logging) and

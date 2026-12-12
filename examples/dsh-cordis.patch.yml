@@ -20,13 +20,10 @@
         args: []
 
         # The child environment is scrubbed of credential-shaped variables, so the
-        # CALAGOPUS_* names must be listed here explicitly.
+        # CALAGOPUS_* names you use must be listed here explicitly.
         env:
           CALAGOPUS_URL: https://panel.example.com
           CALAGOPUS_API_KEY: !!js process.env.CALAGOPUS_API_KEY
-
-          # The only local directories the agent may read and write. Use `;` for several.
-          CALAGOPUS_LOCAL_ROOT: D:\Minecraft
 
           # Optional conveniences:
           # CALAGOPUS_DEFAULT_SERVER: Survival

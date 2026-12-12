@@ -45,8 +45,6 @@
           CALAGOPUS_URL: https://panel.example.com
           # 从环境中读取密钥，避免将密钥写入配置文件。
           CALAGOPUS_API_KEY: !!js process.env.CALAGOPUS_API_KEY
-          # 本地路径沙箱，拒绝访问此范围之外的路径。
-          CALAGOPUS_LOCAL_ROOT: D:\Minecraft
         # 默认为 60 秒。提高超时上限，避免耗时的上传和下载被中断。
         toolCallTimeoutMs: 600000
         failOnStartupError: true
@@ -64,8 +62,7 @@
       "args": [],
       "env": {
         "CALAGOPUS_URL": "https://panel.example.com",
-        "CALAGOPUS_API_KEY": "c7sp_...",
-        "CALAGOPUS_LOCAL_ROOT": "D:\\Minecraft"
+        "CALAGOPUS_API_KEY": "c7sp_..."
       }
     }
   }
@@ -74,51 +71,13 @@
 
 [examples/](../examples) 中有这两份配置，可以直接复制。
 
-> **有些客户端会清空子进程的环境变量。** Codex CLI 就是其中之一。即使已在 shell 中导出 `CALAGOPUS_*`，也必须将它们写入该服务器的 `env` 表中。详见[本地路径如何确定](#本地路径如何确定)。
-
-## 4. 验证配置
-
-```powershell
-calagopus-manage-mcp.exe --check
-```
-
-```
-panel URL      https://panel.example.com
-api key        c7sp_abc… (48 chars)
-local root     D:\Minecraft
-write tools    enabled
-
-OK  authenticated as youruser <you@example.com>
-OK  3 server(s) visible to this key
-      - Survival (1a2b3c4d)  node=node-1
-```
-
-接下来，可以让智能体调用 `calagopus_panel_info`，也可以运行冒烟测试。
-
-```powershell
-node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe
-node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe --panel-url https://panel.example.com --api-key c7sp_...
-```
-
-第一条命令通过实际的 MCP stdio 连接让可执行文件访问内置的模拟面板，检查文件传输等行为。第二条命令对实际面板运行只读工具。添加 `--server Survival` 可进一步检查服务器状态、日志、目录树，以及通过试运行检查传输计划。该模式不会写入文件或发送启停操作。
-
-## 命令行
-
-| 参数 | 作用 |
-| --- | --- |
-| *无参数* | 以 MCP 服务器模式运行，通过 stdio 与客户端通信。MCP 客户端会以这种方式启动它。 |
-| `--check` | 验证面板 URL 和 API 密钥后退出。 |
-| `--list-tools` | 输出当前构建提供的工具名称后退出。 |
-| `--help` | 显示用法和所有环境变量。 |
-| `--version` | 显示版本号。 |
-
 ## 配置项
 
 | 变量 | 默认值 | 含义 |
 | --- | --- | --- |
 | `CALAGOPUS_URL` | **必填** | 面板的基础 URL。程序会规范化带 `https://` 的 URL、单独的主机名，以及末尾带 `/` 或 `/api` 的地址。 |
 | `CALAGOPUS_API_KEY` | **必填** | 从 Account → API Keys 获取的密钥。 |
-| `CALAGOPUS_LOCAL_ROOT` | 进程的工作目录 | 工具允许读写的本地目录，可用 `;` 分隔多个目录，例如 `D:\Minecraft;Z:\VibeProjects`。相对路径以第一个目录为基准，开头的 `~` 会展开，例如 `~/Minecraft`。**请显式设置此项**，详见下文。 |
+| `CALAGOPUS_LOCAL_ROOT` | 进程的工作目录 | 可选。指定允许读写的本地目录，可用 `;` 分隔多个目录，例如 `D:\Minecraft;Z:\VibeProjects`。相对路径以第一个目录为基准，开头的 `~` 会展开为用户主目录，例如 `~/Minecraft`。 |
 | `CALAGOPUS_ALLOW_ANY_LOCAL_PATH` | `false` | 完全关闭本地路径沙箱。仅在你完全信任智能体访问此机器时使用。 |
 | `CALAGOPUS_DEFAULT_SERVER` | — | 工具调用省略 `server` 参数时使用的服务器。 |
 | `CALAGOPUS_READ_ONLY` | `false` | 隐藏 `calagopus_server_power`、`calagopus_server_command` 和 `calagopus_server_upload`，阻止智能体通过这些工具更改服务器。 |
@@ -133,7 +92,9 @@ node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe --panel-url http
 
 ### 本地路径如何确定
 
-**如果在不同客户端之间迁移此 MCP 服务器，请显式设置 `CALAGOPUS_LOCAL_ROOT`。**
+**如果希望上传和下载随项目切换，且客户端会在项目目录中启动 MCP 服务器，请省略 `CALAGOPUS_LOCAL_ROOT`。** 本地路径沙箱会使用该目录。相对路径以该目录为基准，省略下载目标时也会下载到该目录。
+
+如果希望将上传和下载限制在指定目录内，或客户端的启动目录与你希望使用的目录不同，可以显式设置 `CALAGOPUS_LOCAL_ROOT`。调用 `calagopus_panel_info` 并查看 `local_roots`，即可确认实际生效的目录。
 
 MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子进程启动。工作目录、环境变量和客户端保留的实例数量均由客户端决定。因此，默认根目录取决于客户端从哪个目录启动进程。
 
@@ -141,13 +102,11 @@ MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子�
 | --- | --- |
 | OpenCode | 使用工作区目录，每个工作区启动一个服务器进程。 |
 | Claude Code | CLI 使用项目目录，桌面应用使用 `$HOME`。Windows 上曾观察到 `C:\WINDOWS\system32`，通过 `uvx` 启动时也曾观察到 `uvx` 缓存目录。Claude Code 的文档建议服务器使用 `CLAUDE_PROJECT_DIR` 来避免依赖工作目录。Windows 上会忽略其 `cwd` 配置字段。 |
-| Codex CLI | 优先使用 `mcp_servers.<name>.cwd`，未设置时使用调用方的运行目录。它会在启动服务器时**清空环境变量**，因此必须在 `env` 中列出 `CALAGOPUS_*`。设置 `experimental_environment = "remote"` 时，也可能在另一台机器上运行此服务器。 |
+| Codex CLI | 优先使用 `mcp_servers.<name>.cwd`，未设置时使用调用方的运行目录。它会在启动服务器时**清空环境变量**，请在 `env` 中列出你用到的 `CALAGOPUS_*` 变量。设置 `experimental_environment = "remote"` 时，也可能在另一台机器上运行此服务器。 |
 | Gemini CLI | 如果设置了 `mcpServers.<name>.cwd`，则使用该目录。 |
 
 - 从用户主目录启动时，沙箱会覆盖该目录下的所有文件，包括 `~/.ssh`。
 - 从预期之外的目录启动时，项目路径可能会因超出沙箱而被拒绝，看起来像是工具出了故障。
-
-可用绝对路径明确指定根目录。多个目录用 `;` 分隔，开头的 `~` 会展开。
 
 ## 运行行为
 
@@ -181,4 +140,4 @@ MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子�
 | 自签名证书错误 | 设置 `CALAGOPUS_INSECURE_TLS=true`，或将面板的 CA 安装到 Windows 证书存储中。 |
 | 下载正常，但上传返回 HTTP 413 | 文件超出节点的 `api.upload_limit`，默认为 100 MiB。可提高该限制，或使用 SFTP 传输很大的文件。 |
 | 传输大文件时工具调用超时 | 提高 MCP 客户端的单次调用超时。DSH 的配置项是 `toolCallTimeoutMs`，默认 60 秒。 |
-| `local path … is outside the allowed area` | 本地路径超出沙箱范围。将 `CALAGOPUS_LOCAL_ROOT` 设为智能体需要操作的目录。 |
+| `local path … is outside the allowed area` | 请使用错误信息中列出的允许目录内的路径。需要允许其他目录时，可以设置 `CALAGOPUS_LOCAL_ROOT`。 |

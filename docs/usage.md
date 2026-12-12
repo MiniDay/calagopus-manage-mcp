@@ -50,8 +50,6 @@ Keys are 48 characters: `c7sp_` followed by 43 characters.
           CALAGOPUS_URL: https://panel.example.com
           # Read the secret from the environment so it stays out of the config file.
           CALAGOPUS_API_KEY: !!js process.env.CALAGOPUS_API_KEY
-          # The sandbox for local file paths. Everything outside it is refused.
-          CALAGOPUS_LOCAL_ROOT: D:\Minecraft
         # Default is 60s; raise it so long downloads and uploads are not cut off.
         toolCallTimeoutMs: 600000
         failOnStartupError: true
@@ -69,8 +67,7 @@ The tools then appear as `mcp__calagopus__calagopus_server_status` and so on.
       "args": [],
       "env": {
         "CALAGOPUS_URL": "https://panel.example.com",
-        "CALAGOPUS_API_KEY": "c7sp_...",
-        "CALAGOPUS_LOCAL_ROOT": "D:\\Minecraft"
+        "CALAGOPUS_API_KEY": "c7sp_..."
       }
     }
   }
@@ -79,56 +76,13 @@ The tools then appear as `mcp__calagopus__calagopus_server_status` and so on.
 
 [`examples/`](../examples) contains both files ready to copy.
 
-> **Some clients clear the environment of the process they start.** Codex CLI is one:
-> `CALAGOPUS_*` must be listed under the server's `env` table there, not exported in your
-> shell. See [Where local paths come from](#where-local-paths-come-from).
-
-## 4. Verify
-
-```powershell
-calagopus-manage-mcp.exe --check
-```
-
-```
-panel URL      https://panel.example.com
-api key        c7sp_abc… (48 chars)
-local root     D:\Minecraft
-write tools    enabled
-
-OK  authenticated as youruser <you@example.com>
-OK  3 server(s) visible to this key
-      - Survival (1a2b3c4d)  node=node-1
-```
-
-Then ask the agent to run `calagopus_panel_info`, or run the smoke test:
-
-```powershell
-node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe
-node scripts/smoke-test.mjs --exe dist\calagopus-manage-mcp.exe --panel-url https://panel.example.com --api-key c7sp_...
-```
-
-The first form drives the binary over real MCP stdio against a built-in mock panel and
-checks its behaviour including transfers. The second runs the read-only tools against your
-real panel; add `--server Survival` to include status, logs, the file tree and dry-run
-transfers. Nothing is written and no power action is sent in that mode.
-
-## Command line
-
-| Invocation | What it does |
-| --- | --- |
-| *(none)* | Run as an MCP server on stdio — what an MCP client does. |
-| `--check` | Verify the panel URL and API key, then exit. |
-| `--list-tools` | Print the tool names this build exposes, then exit. |
-| `--help` | Show usage and every environment variable. |
-| `--version` | Show the version. |
-
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CALAGOPUS_URL` | **required** | Panel base URL. `https://`, a bare host, a trailing `/` and a trailing `/api` are all normalized. |
 | `CALAGOPUS_API_KEY` | **required** | A key from Account → API Keys. |
-| `CALAGOPUS_LOCAL_ROOT` | the process working directory | Directories this tool may read and write, separated by `;` (e.g. `D:\Minecraft;Z:\VibeProjects`). Relative local paths resolve against the first one, and a leading `~` is expanded (`~/Minecraft`). **Set this explicitly** — see below. |
+| `CALAGOPUS_LOCAL_ROOT` | the process working directory | Optional list of allowed local directories, separated by `;` (e.g. `D:\Minecraft;Z:\VibeProjects`). Relative local paths resolve against the first directory, and a leading `~` expands to the home directory (e.g. `~/Minecraft`). |
 | `CALAGOPUS_ALLOW_ANY_LOCAL_PATH` | `false` | Drops the local path sandbox entirely. Only for a machine you fully trust the agent on. |
 | `CALAGOPUS_DEFAULT_SERVER` | – | Server used when a tool call omits `server`. |
 | `CALAGOPUS_READ_ONLY` | `false` | Hides `calagopus_server_power`, `calagopus_server_command` and `calagopus_server_upload`, so the agent cannot change anything. |
@@ -143,18 +97,22 @@ transfers. Nothing is written and no power action is sent in that mode.
 
 ### Where local paths come from
 
-**Set `CALAGOPUS_LOCAL_ROOT` explicitly if you move this server between clients.**
+**Leave `CALAGOPUS_LOCAL_ROOT` unset if you want transfers to follow your project and your
+client starts the MCP server in that project directory.** The local path sandbox uses that
+directory, so relative local paths and downloads with no destination resolve there.
 
-The MCP specification defines stdio as "the client launches the MCP server as a subprocess"
-and says nothing about the working directory, the environment, or how many instances a
-client keeps. The default root here is therefore only as good as the directory your client
-happened to launch the process in — and clients differ:
+Set `CALAGOPUS_LOCAL_ROOT` when you want to restrict uploads and downloads to specific
+directories, or when the client's launch directory differs from the directory you want to
+use. Call `calagopus_panel_info` and check `local_roots` to see the active roots.
+
+For stdio, the MCP client launches the server as a subprocess. Each client determines the
+working directory, environment, and number of server instances.
 
 | Client | Working directory the server is started in |
 | --- | --- |
 | OpenCode | the workspace directory, one server process per workspace |
 | Claude Code | the project directory on the CLI, but `$HOME` in the desktop app, `C:\WINDOWS\system32` has been observed on Windows, and a `uvx` cache path when launched through `uvx`. Its own docs tell servers to use `CLAUDE_PROJECT_DIR` precisely to *avoid* depending on the working directory, and its `cwd` config field is ignored on Windows |
-| Codex CLI | `mcp_servers.<name>.cwd` if set, otherwise the caller's runtime directory. Note it starts the server with a **cleared environment**, so `CALAGOPUS_*` must be listed under `env`; `experimental_environment = "remote"` can also run this server on another machine |
+| Codex CLI | `mcp_servers.<name>.cwd` if set, otherwise the caller's runtime directory. It starts the server with a **cleared environment**, so list the `CALAGOPUS_*` values you use under `env`. `experimental_environment = "remote"` can also run this server on another machine. |
 | Gemini CLI | `mcpServers.<name>.cwd` if set |
 
 Two consequences worth planning for:
@@ -162,9 +120,6 @@ Two consequences worth planning for:
 * launched from your home directory, the sandbox silently covers everything you own —
   including `~/.ssh`;
 * launched somewhere unexpected, project paths are refused and the tools look broken.
-
-An explicit absolute path removes the guesswork. `;` separates several, and a leading `~`
-is expanded.
 
 ## What to expect
 
@@ -229,4 +184,4 @@ is expanded.
 | Self-signed certificate error | Set `CALAGOPUS_INSECURE_TLS=true`, or install the panel's CA in the Windows certificate store. |
 | Downloads work but uploads fail with 413 | The node's `api.upload_limit` (default 100 MiB) rejected the file. Raise it, or use SFTP for very large files. |
 | A tool call times out on a big transfer | Raise the client's per-call timeout (`toolCallTimeoutMs` in DSH; default 60 s). |
-| `local path … is outside the allowed area` | Expected. Set `CALAGOPUS_LOCAL_ROOT` to the directory you want the agent to work in. |
+| `local path … is outside the allowed area` | Use a path within one of the allowed directories shown in the error, or set `CALAGOPUS_LOCAL_ROOT` if you want to allow a different directory. |
