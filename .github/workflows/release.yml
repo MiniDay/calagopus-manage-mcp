@@ -1,0 +1,151 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: # Build and test the packages without publishing a release.
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Tag of the draft created by Release Please
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    # Ignore tag updates and deletions.
+    if: inputs.release_tag != '' || github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        id: source
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Check the tag against Cargo.toml
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[0].version')
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$TAG" != "v$version" ]]; then
+            echo "::error::Expected tag v$version for the package version in Cargo.toml."
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest,   target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm,   target: aarch64-pc-windows-msvc }
+          - { runner: ubuntu-24.04,     target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: macos-15-intel,   target: x86_64-apple-darwin }
+          - { runner: macos-latest,     target: aarch64-apple-darwin }
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGE: calagopus-manage-mcp-${{ needs.version.outputs.tag }}-${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+
+      - name: Test and build
+        run: |
+          rustup target add "$TARGET"
+          cargo test --locked --target "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+
+      - name: Stage the package and smoke-test the binary against the mock panel
+        run: |
+          binary=calagopus-manage-mcp
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+          mkdir dist "$PACKAGE"
+          cp "target/$TARGET/release/$binary" "$PACKAGE/"
+          cp -R LICENSE README.md README.zh.md docs examples skills "$PACKAGE/"
+          python scripts/smoke-test.py --exe "$PACKAGE/$binary"
+
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -LiteralPath $env:PACKAGE -DestinationPath "dist/$env:PACKAGE.zip"
+
+      - name: Package Linux and macOS
+        if: runner.os != 'Windows'
+        run: tar -czf "dist/$PACKAGE.tar.gz" "$PACKAGE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/*
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || inputs.release_tag != '')
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: calagopus-manage-mcp-*
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Generate checksums and publish the release
+        working-directory: dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          FROM_RELEASE_PR: ${{ inputs.release_tag != '' }}
+        run: |
+          shopt -s nullglob
+          archives=(*.zip *.tar.gz)
+          if (( ${#archives[@]} != 6 )); then
+            echo "::error::Expected six release archives, found ${#archives[@]}."
+            exit 1
+          fi
+          sha256sum "${archives[@]}" > SHA256SUMS
+
+          if [[ "$FROM_RELEASE_PR" == true ]]; then
+            # Keep the changelog from Release Please. Only retry uploads on a draft.
+            if [[ $(gh release view "$TAG" --json isDraft --jq '.isDraft') != true ]]; then
+              echo "::error::Expected a draft release for $TAG."
+              exit 1
+            fi
+            gh release upload "$TAG" "${archives[@]}" SHA256SUMS --clobber
+            gh release edit "$TAG" --draft=false
+          else
+            flags=(--verify-tag --generate-notes)
+            if [[ "${TAG%%+*}" == *-* ]]; then
+              flags+=(--prerelease --latest=false)
+            fi
+            gh release create "$TAG" "${flags[@]}" "${archives[@]}" SHA256SUMS
+          fi

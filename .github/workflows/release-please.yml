@@ -1,0 +1,61 @@
+name: Release Please
+
+# Enable "Allow GitHub Actions to create and approve pull requests" in
+# Settings > Actions > General. The maintainer merges the release PR.
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    concurrency: release-please-master
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: master
+          persist-credentials: false
+
+      # The Rust strategy starts at 0.1.0. Use Cargo.toml for the first PR.
+      # Merging it populates the manifest and switches to normal version bumps.
+      - name: Determine the initial crate version
+        id: bootstrap
+        shell: bash
+        run: |
+          previous=$(jq -r '.["."] // empty' .release-please-manifest.json)
+          if [[ -z "$previous" ]]; then
+            version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[0].version')
+            echo "type=rust" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        id: release
+        with:
+          target-branch: master
+          config-file: .github/release-please-config.json
+          # Nonempty release-type selects single-crate mode for the initial PR only.
+          release-type: ${{ steps.bootstrap.outputs.type }}
+          release-as: ${{ steps.bootstrap.outputs.version }}
+          skip-github-release: ${{ steps.bootstrap.outputs.type == 'rust' }}
+
+  # A tag created with GITHUB_TOKEN does not trigger a second push workflow.
+  packages:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      release_tag: ${{ needs.release-please.outputs.tag }}
