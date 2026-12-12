@@ -3,7 +3,13 @@ name: Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch: # Build and test the packages without publishing a release.
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Leave blank to build only. Enter an existing draft tag (e.g. v1.0.0) to rebuild and publish it."
+        required: false
+        type: string
+        default: ''
   workflow_call:
     inputs:
       release_tag:
@@ -22,23 +28,44 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       sha: ${{ steps.source.outputs.commit }}
+      tag_oid: ${{ steps.version.outputs.tag_oid }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         id: source
         with:
-          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          # Manual recovery uses the selected commit, including any test/CI fixes.
+          ref: ${{ github.event_name == 'push' && inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          fetch-depth: ${{ inputs.release_tag && '0' || '1' }}
           persist-credentials: false
 
       - name: Check the tag against Cargo.toml
         id: version
         shell: bash
         env:
-          TAG: ${{ inputs.release_tag || github.ref_name }}
+          TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_name) || '' }}
+          DRAFT: ${{ inputs.release_tag != '' }}
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[0].version')
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$TAG" != "v$version" ]]; then
+          if [[ -n "$TAG" && "$TAG" != "v$version" ]]; then
             echo "::error::Expected tag v$version for the package version in Cargo.toml."
             exit 1
+          fi
+          if [[ "$DRAFT" == true ]]; then
+            tag_oid=$(git rev-parse --verify "refs/tags/$TAG") || {
+              echo "::error::The draft must already have a Git tag."
+              exit 1
+            }
+            if ! git merge-base --is-ancestor "$tag_oid" HEAD; then
+              echo "::error::The selected commit does not contain $TAG."
+              exit 1
+            fi
+            # Never ship changed application code or package contents under an existing tag.
+            if ! git diff --exit-code --name-only "$tag_oid" HEAD -- . \
+                ':(exclude)tests/**' ':(exclude)scripts/smoke-test.py' ':(exclude).github/workflows/**'; then
+              echo "::error::Only tests, the smoke test and workflows may differ from $TAG."
+              exit 1
+            fi
+            echo "tag_oid=$tag_oid" >> "$GITHUB_OUTPUT"
           fi
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
@@ -104,8 +131,9 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.event_name == 'push' && (github.ref_type == 'tag' || inputs.release_tag != '')
+    if: inputs.release_tag != '' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [version, build]
+    concurrency: publish-${{ needs.version.outputs.tag }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,18 +152,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.version.outputs.tag }}
-          FROM_RELEASE_PR: ${{ inputs.release_tag != '' }}
+          DRAFT: ${{ inputs.release_tag != '' }}
+          TAG_OID: ${{ needs.version.outputs.tag_oid }}
         run: |
           shopt -s nullglob
-          archives=(*.zip *.tar.gz)
+          archives=("calagopus-manage-mcp-$TAG-"*.zip "calagopus-manage-mcp-$TAG-"*.tar.gz)
           if (( ${#archives[@]} != 6 )); then
             echo "::error::Expected six release archives, found ${#archives[@]}."
             exit 1
           fi
           sha256sum "${archives[@]}" > SHA256SUMS
 
-          if [[ "$FROM_RELEASE_PR" == true ]]; then
-            # Keep the changelog from Release Please. Only retry uploads on a draft.
+          if [[ "$DRAFT" == true ]]; then
+            # A recovery must never move a tag, create a release or replace published assets.
+            if [[ $(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha') != "$TAG_OID" ]]; then
+              echo "::error::Tag $TAG changed during the build."
+              exit 1
+            fi
             if [[ $(gh release view "$TAG" --json isDraft --jq '.isDraft') != true ]]; then
               echo "::error::Expected a draft release for $TAG."
               exit 1

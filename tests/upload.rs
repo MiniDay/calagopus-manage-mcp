@@ -191,17 +191,14 @@ async fn dry_run_uploads_write_nothing() {
 #[tokio::test]
 async fn upload_refuses_paths_outside_the_local_sandbox() {
     let harness = Harness::start(&[], &["/"]).await;
-    let outside = if cfg!(windows) {
-        "C:\\Windows\\win.ini".to_string()
-    } else {
-        "/etc/hostname".to_string()
-    };
+    // The source must exist so the upload reaches the sandbox check on every OS.
+    let outside = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
 
     let result = harness
         .server
         .server_upload(parameters(UploadArgs {
             server: None,
-            local_path: outside,
+            local_path: outside.display().to_string(),
             remote_path: Some("/".to_string()),
             overwrite: None,
             dry_run: None,
