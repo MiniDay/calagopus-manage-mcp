@@ -76,8 +76,11 @@ impl CalagopusServer {
     #[tool(
         name = "calagopus_server_download",
         description = "Download a file or a whole directory from a server onto this machine. Directory \
-                       structure is preserved. Local paths are confined to the configured local root. Use \
-                       `dry_run: true` first to see exactly what would be written. Requires `files.read-content`."
+                       structure is preserved. Prefer passing an absolute `local_path`; relative paths \
+                       (including an omitted `local_path`, which defaults to `.`) resolve against the \
+                       process working directory (`cwd`), and resolved paths must stay within the \
+                       allowed local directories. Use `dry_run: true` first to see exactly what would \
+                       be written. Requires `files.read-content`."
     )]
     pub async fn server_download(
         &self,
@@ -203,8 +206,11 @@ impl CalagopusServer {
     #[tool(
         name = "calagopus_server_upload",
         description = "Upload a local file or directory to a server, creating any missing remote directories. \
-                       A directory keeps its own name inside the destination, mirroring the local layout. Use \
-                       `dry_run: true` first to see exactly what would be sent. Requires `files.create`."
+                       A directory keeps its own name inside the destination, mirroring the local layout. \
+                       Prefer passing an absolute `local_path`; relative paths resolve against the \
+                       process working directory (`cwd`), and resolved paths must stay within the \
+                       allowed local directories. Use `dry_run: true` first to see exactly what would \
+                       be sent. Requires `files.create`."
     )]
     pub async fn server_upload(
         &self,

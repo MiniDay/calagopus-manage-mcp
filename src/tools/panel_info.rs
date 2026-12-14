@@ -18,9 +18,10 @@ impl CalagopusServer {
     #[tool(
         name = "calagopus_panel_info",
         description = "Check the configured Calagopus panel: verifies the URL and API key, reports the \
-                       account they belong to, how many servers the key can see, which local directories \
-                       this server may read and write, and whether write tools are enabled. Call this first \
-                       when other tools fail with authentication or permission errors."
+                       account they belong to, how many servers the key can see, the allowed local \
+                       directories and process working directory (relative path base), and whether \
+                       write tools are enabled. Call this first when other tools fail with \
+                       authentication, permission, or local path errors."
     )]
     pub async fn panel_info(&self) -> std::result::Result<CallToolResult, McpError> {
         let account = match self.client.account().await {
@@ -39,7 +40,8 @@ impl CalagopusServer {
             api_key_hint: self.config.key_hint(),
             account: account.clone(),
             server_count: servers,
-            local_roots: self.sandbox.describe(),
+            allowed_dirs: self.sandbox.describe(),
+            cwd: self.sandbox.cwd().display().to_string(),
             read_only: self.config.read_only,
             default_server: self.config.default_server.clone(),
         };
@@ -69,7 +71,8 @@ impl CalagopusServer {
                 servers.to_string()
             }
         ));
-        text.push_str(&format!("Local root: {}\n", out.local_roots));
+        text.push_str(&format!("Allowed dirs: {}\n", out.allowed_dirs));
+        text.push_str(&format!("Working dir:  {}\n", out.cwd));
         text.push_str(&format!(
             "Write ops:  {}\n",
             if out.read_only {

@@ -38,11 +38,14 @@ REQUIRED ENVIRONMENT:
 
 OPTIONAL ENVIRONMENT:
     CALAGOPUS_DEFAULT_SERVER       Server used when a tool omits `server`
-    CALAGOPUS_LOCAL_ROOT           Directories this tool may read and write, separated by `;`
-                                   (default: the working directory the client launched it in).
-                                   A leading `~` is expanded. Set this to use specific local
-                                   directories as the roots for uploads and downloads.
-    CALAGOPUS_ALLOW_ANY_LOCAL_PATH Set to true to drop the local path sandbox entirely
+    CALAGOPUS_ALLOW_DIR            Allowed local directories, separated by `;` (default: the
+                                   process working directory when unset or empty). A leading
+                                   `~` is expanded. Only controls the security allowlist;
+                                   relative paths always resolve against the process cwd.
+    CALAGOPUS_AUTO_ALLOW_CWD       Set to true to always include the process working directory
+                                   in the allowed directories, even when CALAGOPUS_ALLOW_DIR
+                                   is set
+    CALAGOPUS_ALLOW_ALL_DIR        Set to true to allow operating on any local directory
     CALAGOPUS_READ_ONLY            Set to true to expose only the read-only tools
     CALAGOPUS_SKIP_STARTUP_CHECK   Set to true to start even when the panel is unreachable
     CALAGOPUS_TIMEOUT_MS           Per-request timeout (default 30000)
@@ -96,7 +99,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    let sandbox = match LocalSandbox::new(&config.local_roots, config.allow_any_local_path) {
+    let sandbox = match LocalSandbox::new(&config.allow_dirs, config.allow_all_dir) {
         Ok(sandbox) => sandbox,
         Err(err) => {
             eprintln!("calagopus-manage-mcp: {err}");
@@ -162,7 +165,7 @@ async fn main() -> ExitCode {
 /// `--list-tools`: print the tool names this build registers.
 fn list_tools() -> ExitCode {
     let config = Config::placeholder();
-    let sandbox = match LocalSandbox::new(&config.local_roots, config.allow_any_local_path) {
+    let sandbox = match LocalSandbox::new(&config.allow_dirs, config.allow_all_dir) {
         Ok(sandbox) => sandbox,
         Err(err) => {
             eprintln!("calagopus-manage-mcp: {err}");
@@ -195,7 +198,8 @@ async fn run_check(client: &PanelClient, config: &Config, sandbox: &LocalSandbox
              this one does not match, so double-check it was pasted in full"
         );
     }
-    println!("local root     {}", sandbox.describe());
+    println!("allowed dirs   {}", sandbox.describe());
+    println!("working dir    {}", sandbox.cwd().display());
     println!(
         "write tools    {}",
         if config.read_only {

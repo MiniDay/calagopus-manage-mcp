@@ -16,8 +16,10 @@ pub struct PanelInfoOut {
     pub account: Account,
     /// Number of servers visible to the key.
     pub server_count: i64,
-    /// Directories this server may read and write locally.
-    pub local_roots: String,
+    /// Local directories this server may read and write (security allowlist).
+    pub allowed_dirs: String,
+    /// Process working directory, used as the base for resolving relative local paths.
+    pub cwd: String,
     /// Whether write tools are disabled.
     pub read_only: bool,
     /// Server used when a tool omits `server`.

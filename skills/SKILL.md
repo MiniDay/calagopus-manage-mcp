@@ -15,7 +15,7 @@ administration (users, nodes, eggs, backups). For those, point the user at the p
 
 - **Something failed with an auth or permission error, or you do not know what this key can
   reach** → `mcp__calagopus__calagopus_panel_info`. It verifies the URL and key and reports
-  the account, the server count and the local file root.
+  the account, the server count, the allowed local directories, and the working directory.
 - **You need to name a server** → `mcp__calagopus__calagopus_list_servers`. Every other tool
   takes `server`.
 - **Otherwise** → go straight to the tool the request needs.
@@ -66,8 +66,9 @@ the terminal escapes are themselves what you need to see.
 
 Snapshot it instead of pulling it into the conversation.
 `mcp__calagopus__calagopus_server_snapshot_logs` with `lines` writes the tail to
-`logs/<server>-<timestamp>.log` (or a relative `save_dir` of your choice) inside the working
-directory and returns the absolute `file_path`. Then search the file with local tools — for
+`<save_dir>/<server>-<timestamp>.log` (prefer passing an absolute `save_dir`; relative paths,
+including the default `logs`, resolve against the process working directory) and returns the
+absolute `file_path`. Then search the file with local tools — for
 example `rg -n "exception|OutOfMemory" "<file_path>"` — and quote only what you found.
 `short_of_request: true` means the console held fewer lines than requested: the capture is
 complete, just shorter. Terminal colour codes are stripped by default; pass
@@ -96,9 +97,11 @@ Both directions mirror the local/remote structure, like `scp -r`.
 2. Then repeat the same call without `dry_run`.
 
 Existing files are skipped by default on both sides, and the per-file report says so; add
-`overwrite: true` only when the user asked to replace them. Local paths stay inside the
-sandbox printed by `calagopus_panel_info` — a refusal names the allowed directories, and the
-fix is for the user to widen `CALAGOPUS_LOCAL_ROOT`, never to move the file elsewhere.
+`overwrite: true` only when the user asked to replace them. Prefer passing absolute paths for
+`local_path` (relative paths resolve against the process working directory). Local paths must
+stay inside the allowed directories reported by `calagopus_panel_info` — a refusal names the
+allowed directories, and the fix is for the user to widen `CALAGOPUS_ALLOW_DIR` (or enable
+`CALAGOPUS_AUTO_ALLOW_CWD` / `CALAGOPUS_ALLOW_ALL_DIR`), never to move the file elsewhere.
 
 ## Reading results
 
@@ -126,7 +129,7 @@ blindly.
 | HTTP 409 `server is unavailable` | The server is suspended, installing, or transferring; the action is refused until it settles. |
 | HTTP 429 | Rate limited — wait and retry. |
 | `could not reach the Calagopus panel` | The panel URL is wrong or unreachable from this machine. |
-| `outside the allowed area` | Local path sandbox; the user must widen `CALAGOPUS_LOCAL_ROOT`. |
+| `outside the allowed area` | Local path sandbox; pass an absolute path inside an allowed directory, or ask the user to widen `CALAGOPUS_ALLOW_DIR` (or set `CALAGOPUS_AUTO_ALLOW_CWD=true` / `CALAGOPUS_ALLOW_ALL_DIR=true`). |
 | `no `server` was given` | No default server is configured; pass `server`. |
 | A console command fails with a server error | The container is probably stopped (`offline`): check its status and start it before resending. |
 
@@ -142,6 +145,7 @@ blindly.
   unsaved data — mention that when it comes up.
 - **Transfers touch the user's disk.** Keep them inside the sandbox, prefer `dry_run` for
   anything large, and leave `overwrite` off unless asked.
-- **Snapshots write a file too.** Keep `save_dir` relative and inside the working directory;
-  the tool refuses anything else. Overwriting a same-named snapshot is intended.
+- **Snapshots write a file too.** Prefer passing an absolute `save_dir` inside an allowed
+  directory (relative paths resolve against `cwd`); anything outside the allowed directories is
+  refused. Overwriting a same-named snapshot is intended.
 - **Never paste the API key into your reply.** Refer to it as "the configured key".

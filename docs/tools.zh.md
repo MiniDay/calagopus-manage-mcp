@@ -23,7 +23,7 @@
 
 检查已配置的面板，并报告密钥可以访问的范围。无需参数。
 
-返回 `panel_url`、`api_key_hint`、`account`、`server_count`、`local_roots`、`read_only` 和 `default_server`。
+返回 `panel_url`、`api_key_hint`、`account`、`server_count`、`allowed_dirs`、`cwd`、`read_only` 和 `default_server`。
 
 ## `calagopus_list_servers`
 
@@ -86,19 +86,19 @@
 
 ## `calagopus_server_snapshot_logs`
 
-将最新的控制台日志写入当前工作目录中的一个 UTF-8 文件，并返回该文件的绝对路径，以便用 `rg`、`grep` 或编辑器检索，而不必把整段日志放进上下文窗口。服务器运行时或停止后均可使用，需要 `control.read-console` 权限。
+将最新的控制台日志写入允许的本地目录中的一个 UTF-8 文件，并返回该文件的绝对路径，以便用 `rg`、`grep` 或编辑器检索，而不必把整段日志放进上下文窗口。服务器运行时或停止后均可使用，需要 `control.read-console` 权限。
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
 | `lines` | `1000` | 从末尾截取的行数，范围为 1 至 1000。 |
 | `strip_ansi` | `true` | 是否移除终端转义序列（颜色、光标控制）。设为 `false` 时保存服务器实际写入的原始控制台内容。 |
-| `save_dir` | `logs` | 当前工作目录下的子目录。必须是相对路径，且解析后仍须位于当前工作目录内。 |
+| `save_dir` | `logs` | 保存快照的本地目录。建议传入绝对路径；如果传入相对路径，则以进程工作目录（`cwd`）为基准解析。解析后的目录必须位于允许操作的本地目录内。 |
 
 返回 `file_path`（绝对路径）、`requested_lines`、`written_lines`、`short_of_request`、`captured_at`、`bytes`、`overwritten` 和 `server`。`captured_at` 为带本地 UTC 偏移的 RFC 3339 时间，例如 `2026-12-13T00:46:34.123+08:00`。
 
 文件命名为 `{服务器名}-yyyy-mm-dd hh-mm-ss-sss.log`，同名文件会被直接覆盖。工具始终保留完整行和堆栈跟踪；终端转义序列默认被移除，传入 `strip_ansi: false` 可保存服务器实际写入的控制台内容，包括颜色和光标控制字符。`short_of_request: true` 表示面板的控制台缓冲区不足请求行数，实际行数以 `written_lines` 为准。
 
-设置了 `CALAGOPUS_LOCAL_ROOT` 时，快照文件还必须位于其中某个根目录内。默认根目录就是当前工作目录，因此只有把根目录配置到别处时才需要注意；出错信息会给出处理办法。
+与上传和下载相同，解析后的目标路径必须位于允许操作的本地目录内（由 `CALAGOPUS_ALLOW_DIR` 控制，为空时默认 `cwd`，也可通过 `CALAGOPUS_AUTO_ALLOW_CWD=true` 或 `CALAGOPUS_ALLOW_ALL_DIR=true` 放宽）。
 
 ## `calagopus_server_files_tree`
 
@@ -120,7 +120,7 @@
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
 | `remote_path` | — | 远程文件或目录，例如 `/plugins/config.yml` 或 `/world`。 |
-| `local_path` | 本地根目录 | 保存位置。下载单个文件时，如果目标已经是目录、以路径分隔符结尾，或者尚不存在且无扩展名，就将其视为目标目录，并保留远程文件名。 |
+| `local_path` | `.`（`cwd`） | 保存位置。建议传入绝对路径；如果传入相对路径，则以进程工作目录（`cwd`）为基准解析，且解析结果必须位于允许操作的本地目录内。下载单个文件时，如果目标已经是目录、以路径分隔符结尾，或者尚不存在且无扩展名，就将其视为目标目录，并保留远程文件名。 |
 | `overwrite` | `false` | 是否替换已有的本地文件。 |
 | `dry_run` | `false` | 只报告计划传输的内容。 |
 | `max_files` | `5000` | 单次调用可传输的文件数上限。 |
@@ -133,7 +133,7 @@
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
-| `local_path` | — | 要上传的本地文件或目录。 |
+| `local_path` | — | 要上传的本地文件或目录。建议传入绝对路径；如果传入相对路径，则以进程工作目录（`cwd`）为基准解析，且解析结果必须位于允许操作的本地目录内。 |
 | `remote_path` | `/` | 远程目标目录。上传目录时，会在目标目录下保留该目录的名称和内部结构。 |
 | `overwrite` | `false` | 是否替换已有的远程文件。 |
 | `dry_run` | `false` | 只报告计划传输的内容。 |

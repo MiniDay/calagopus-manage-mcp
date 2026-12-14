@@ -226,16 +226,23 @@ error: it verifies the URL and API key and reports what the key can see.
 - Power, command, and upload tools need the matching permission on the API key \
 (control.start / control.stop / control.restart / control.console / files.create). Errors name \
 the missing permission.
-- Downloads and uploads only touch local paths inside the configured local root; a path outside \
-it is refused with an explanation of the allowed directories.
+- Local file tools (`calagopus_server_download`, `calagopus_server_upload`, \
+`calagopus_server_snapshot_logs`) only touch paths inside the allowed local directories \
+(`CALAGOPUS_ALLOW_DIR`, defaulting to the process working directory, unless \
+`CALAGOPUS_ALLOW_ALL_DIR=true`); a path outside them is refused with an explanation of the \
+allowed directories.
+- Prefer passing absolute paths for `local_path` and `save_dir`; relative paths always resolve \
+against the process working directory (`cwd`).
 
 Working style:
 - `calagopus_server_status` answers \"is it up\" cheaply — prefer it over reading logs.
 - `calagopus_server_logs` reads the last n console lines; `calagopus_server_command` can read \
 the console back so a command's reply (e.g. Minecraft's `list`) becomes visible.
-- `calagopus_server_snapshot_logs` writes the same console tail to a UTF-8 file inside the \
-working directory instead of into the context window. Use it when the log is long or needs \
-repeated searching, then grep that file with local tools (`rg`) rather than reading it here.
+- `calagopus_server_snapshot_logs` writes the same console tail to a UTF-8 file in an allowed \
+local directory instead of into the context window (prefer an absolute `save_dir`; relative \
+paths — including the default `logs` — resolve against the process working directory). Use it \
+when the log is long or needs repeated searching, then grep that file with local tools (`rg`) \
+rather than reading it here.
 - Both log tools take `strip_ansi` (default true). Set it to false only when the console's \
 colour codes or cursor controls are themselves the evidence.
 - Before transferring, run `calagopus_server_files_tree` to see the remote layout, and consider \

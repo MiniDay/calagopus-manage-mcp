@@ -26,8 +26,8 @@ data as structured content; the fields listed below are the structured ones.
 
 Checks the configured panel and reports what the key can reach. No parameters.
 
-Returns `panel_url`, `api_key_hint`, `account`, `server_count`, `local_roots`, `read_only`,
-`default_server`.
+Returns `panel_url`, `api_key_hint`, `account`, `server_count`, `allowed_dirs`, `cwd`,
+`read_only`, `default_server`.
 
 ## `calagopus_list_servers`
 
@@ -102,16 +102,16 @@ Returns `server`, `lines_requested`, `lines_returned`, `truncated`, `content`.
 
 ## `calagopus_server_snapshot_logs`
 
-Writes the tail of the console log to a UTF-8 file inside the working directory and returns the
-file's absolute path, so `rg`, `grep` or an editor can search it without putting the whole log
-into the context window. Works whether the server is running or stopped, and requires
+Writes the tail of the console log to a UTF-8 file in an allowed local directory and returns
+the file's absolute path, so `rg`, `grep` or an editor can search it without putting the whole
+log into the context window. Works whether the server is running or stopped, and requires
 `control.read-console`.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `lines` | `1000` | Trailing lines to capture, 1–1000. |
 | `strip_ansi` | `true` | Remove terminal escape sequences (colours, cursor controls). `false` stores the console exactly as the server wrote it. |
-| `save_dir` | `logs` | Subdirectory of the working directory to write into. Must be relative, and must resolve inside the working directory. |
+| `save_dir` | `logs` | Local directory to write into. Absolute paths are recommended; relative paths resolve against the process working directory (`cwd`). The resolved directory must be inside the allowed local directories. |
 
 Returns `file_path` (absolute), `requested_lines`, `written_lines`, `short_of_request`,
 `captured_at`, `bytes`, `overwritten`, `server`. `captured_at` is RFC 3339 with the local UTC
@@ -123,9 +123,9 @@ default; pass `strip_ansi: false` to store the console exactly as the server wro
 and cursor controls included. `short_of_request: true` means the panel's console buffer held
 fewer lines than were asked for, and `written_lines` is the count that was actually saved.
 
-When `CALAGOPUS_LOCAL_ROOT` is set, the snapshot must also be inside one of those roots. The
-working directory is the default root, so this only matters if the root points elsewhere; the
-error names the fix.
+Like downloads and uploads, the resolved destination must be inside an allowed local directory
+(`CALAGOPUS_ALLOW_DIR`, defaulting to `cwd` when empty, or `CALAGOPUS_AUTO_ALLOW_CWD=true` /
+`CALAGOPUS_ALLOW_ALL_DIR=true`).
 
 ## `calagopus_server_files_tree`
 
@@ -147,7 +147,7 @@ Downloads a file or a directory (structure preserved) to local disk.
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `remote_path` | – | Remote file or directory, e.g. `/plugins/config.yml` or `/world`. |
-| `local_path` | the local root | Destination. For a single file, a path that exists as a directory, ends with a separator, or does not exist and has no extension is treated as the destination folder and the remote name is kept. |
+| `local_path` | `.` (`cwd`) | Destination. Absolute paths are recommended; relative paths resolve against the process working directory (`cwd`), and the resolved path must be inside the allowed local directories. For a single file, a path that exists as a directory, ends with a separator, or does not exist and has no extension is treated as the destination folder and the remote name is kept. |
 | `overwrite` | `false` | Replace local files that already exist. |
 | `dry_run` | `false` | Only report what would be transferred. |
 | `max_files` | `5000` | Cap on files this call may transfer. |
@@ -161,7 +161,7 @@ Uploads a local file or directory, creating any missing remote directories.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `local_path` | – | Local file or directory to upload. |
+| `local_path` | – | Local file or directory to upload. Absolute paths are recommended; relative paths resolve against the process working directory (`cwd`), and the resolved path must be inside the allowed local directories. |
 | `remote_path` | `/` | Remote destination directory. When uploading a directory its own name is appended, mirroring the local layout. |
 | `overwrite` | `false` | Replace remote files that already exist. |
 | `dry_run` | `false` | Only report what would be transferred. |

@@ -933,6 +933,7 @@ pub struct Harness {
     pub server: CalagopusServer,
     pub state: Arc<MockState>,
     pub root: PathBuf,
+    cleanup_dirs: Vec<PathBuf>,
 }
 
 impl Harness {
@@ -945,20 +946,39 @@ impl Harness {
     }
 
     pub fn with_config(state: Arc<MockState>, config: Config) -> Self {
-        let root = config.local_roots[0].clone();
+        let cwd = config
+            .allow_dirs
+            .first()
+            .cloned()
+            .unwrap_or_else(|| scratch_dir("cwd"));
+        Self::with_config_and_cwd(state, config, cwd)
+    }
+
+    pub fn with_config_and_cwd(state: Arc<MockState>, config: Config, cwd: PathBuf) -> Self {
+        let root = config
+            .allow_dirs
+            .first()
+            .cloned()
+            .unwrap_or_else(|| cwd.clone());
+        let mut cleanup_dirs = config.allow_dirs.clone();
+        cleanup_dirs.push(cwd.clone());
         let client = PanelClient::new(&config).unwrap();
-        let sandbox = LocalSandbox::new(&config.local_roots, false).unwrap();
+        let sandbox =
+            LocalSandbox::with_cwd(&config.allow_dirs, config.allow_all_dir, cwd).unwrap();
         Self {
             server: CalagopusServer::new(client, config, sandbox),
             state,
             root,
+            cleanup_dirs,
         }
     }
 }
 
 impl Drop for Harness {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        for dir in &self.cleanup_dirs {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 
@@ -985,8 +1005,9 @@ pub fn test_config(
         timeout: std::time::Duration::from_secs(10),
         connect_timeout: std::time::Duration::from_secs(5),
         insecure_tls: false,
-        local_roots: vec![root],
-        allow_any_local_path: false,
+        allow_dirs: vec![root],
+        auto_allow_cwd: false,
+        allow_all_dir: false,
         read_only,
         verify_on_startup: true,
         default_server: default_server.map(str::to_string),

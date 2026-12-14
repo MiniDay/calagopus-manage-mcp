@@ -3,16 +3,18 @@
 //! A snapshot is how an agent gets a console log that is too large for its context window
 //! onto the local disk, so that `rg`, an editor or a diff can work on it afterwards. That
 //! makes two things worth getting exactly right, and both policies live here rather than in
-//! the tool body: the file may only land inside the working directory, and the bytes on disk
+//! the tool body: the destination directory is resolved and checked through the unified
+//! [`LocalSandbox`] (absolute paths are recommended; relative paths resolve against `cwd`,
+//! and all destinations must stay inside the allowed directories), and the bytes on disk
 //! are exactly the text handed over — one component of that text, the terminal escapes, is a
 //! deliberate choice made by the tool (`strip_ansi`), not by the writer.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, TimeZone};
 
 use crate::error::{PanelError, Result};
-use crate::localfs;
+use crate::localfs::LocalSandbox;
 
 /// Subdirectory snapshots go to when the caller does not name one.
 pub const DEFAULT_SAVE_DIR: &str = "logs";
@@ -22,37 +24,20 @@ pub const DEFAULT_SAVE_DIR: &str = "logs";
 /// extension are appended, even for a name made entirely of multi-byte characters.
 const MAX_STEM_CHARS: usize = 80;
 
-/// Resolve `save_dir` against the working directory.
+/// Resolve `save_dir` through the local sandbox.
 ///
-/// Only a relative path is accepted, and the result must still be inside `cwd` after `.`
-/// and `..` have been collapsed and symlinks resolved — so neither `../..` nor a link that
-/// points elsewhere can move a snapshot out of the project.
-pub fn resolve_dir(cwd: &Path, save_dir: &str) -> Result<PathBuf> {
+/// Absolute paths are used as-is; relative paths (including the default `logs` when
+/// `save_dir` is blank) resolve against the process working directory (`cwd`). Either way,
+/// the resolved directory must stay within the configured allowed directories after `.` and
+/// `..` have been collapsed and symlinks resolved.
+pub fn resolve_dir(sandbox: &LocalSandbox, save_dir: &str) -> Result<PathBuf> {
     let candidate = save_dir.trim();
     let candidate = if candidate.is_empty() {
         DEFAULT_SAVE_DIR
     } else {
         candidate
     };
-    let requested = Path::new(candidate);
-
-    // `C:\x`, `/x` and `\\server\share` would win over the join below, which is precisely
-    // how a "subdirectory" would stop being one.
-    if requested.is_absolute()
-        || requested
-            .components()
-            .any(|component| matches!(component, Component::Prefix(_) | Component::RootDir))
-    {
-        return Err(PanelError::Invalid {
-            detail: format!(
-                "`save_dir` must be a relative path inside the working directory, but \
-                 `{candidate}` is absolute. Pass a subdirectory such as `logs` or \
-                 `logs/session-42`."
-            ),
-        });
-    }
-
-    localfs::ensure_within(cwd, &cwd.join(requested), "save_dir")
+    sandbox.resolve_output(candidate)
 }
 
 /// File name for a snapshot: `{server}-yyyy-mm-dd hh-mm-ss-sss.log`.
@@ -232,22 +217,35 @@ mod tests {
     }
 
     #[test]
-    fn only_relative_paths_inside_the_working_directory_are_allowed() {
-        let cwd = crate::testutil::scratch_dir("snapshot-dir");
+    fn resolves_relative_and_absolute_save_dirs_through_the_sandbox() {
+        let cwd = crate::testutil::scratch_dir("snapshot-cwd");
+        let extra = crate::testutil::scratch_dir("snapshot-extra");
+        let outside = crate::testutil::scratch_dir("snapshot-outside");
+        let sandbox =
+            LocalSandbox::with_cwd(&[cwd.clone(), extra.clone()], false, cwd.clone()).unwrap();
 
-        let nested = resolve_dir(&cwd, "logs/session-42").unwrap();
-        assert_eq!(nested, cwd.join("logs").join("session-42"));
+        let nested = resolve_dir(&sandbox, "logs/session-42").unwrap();
+        assert_eq!(nested, sandbox.cwd().join("logs").join("session-42"));
         // The default is used for an omitted or blank `save_dir`.
-        assert!(resolve_dir(&cwd, "").unwrap().ends_with("logs"));
-        assert!(resolve_dir(&cwd, "   ").unwrap().ends_with("logs"));
-
-        let absolute = resolve_dir(&cwd, &cwd.to_string_lossy());
-        assert!(
-            absolute.unwrap_err().to_string().contains("relative"),
-            "an absolute save_dir must be refused"
+        assert_eq!(
+            resolve_dir(&sandbox, "").unwrap(),
+            sandbox.cwd().join("logs")
         );
-        assert!(resolve_dir(&cwd, "../escape").is_err());
-        assert!(resolve_dir(&cwd, "logs/../../escape").is_err());
+        assert_eq!(
+            resolve_dir(&sandbox, "   ").unwrap(),
+            sandbox.cwd().join("logs")
+        );
+
+        // Absolute paths inside any allowed directory are accepted — including outside cwd.
+        let abs_in_extra = extra.join("session-42");
+        let resolved_extra = resolve_dir(&sandbox, &abs_in_extra.to_string_lossy()).unwrap();
+        assert!(resolved_extra.is_absolute());
+        assert!(resolved_extra.ends_with("session-42"));
+
+        // Paths outside allowed directories are refused, whether relative or absolute.
+        assert!(resolve_dir(&sandbox, "../escape").is_err());
+        assert!(resolve_dir(&sandbox, "logs/../../escape").is_err());
+        assert!(resolve_dir(&sandbox, &outside.to_string_lossy()).is_err());
     }
 
     #[test]

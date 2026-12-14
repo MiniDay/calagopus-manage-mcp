@@ -2,8 +2,17 @@
 //!
 //! This server reads and writes files on the machine running the MCP client, so every
 //! local path is checked against a configured allow-list of directories before any I/O.
-//! The check canonicalizes the deepest existing ancestor of the candidate path, which is
-//! what makes it effective against symlinks pointing out of the allowed area.
+//! Two concerns are kept strictly separate:
+//!
+//! * `allow_dirs` (`CALAGOPUS_ALLOW_DIR`, plus `cwd` when empty or when
+//!   `CALAGOPUS_AUTO_ALLOW_CWD` is enabled; bypassed when `CALAGOPUS_ALLOW_ALL_DIR` is true)
+//!   only answers *which local directories are allowed* (security allowlist).
+//! * `cwd` (the process working directory) only answers *where relative paths resolve from*
+//!   (path base). Absolute paths are recommended for all tool calls; relative paths always
+//!   resolve against `cwd`.
+//!
+//! Containment checks canonicalize the deepest existing ancestor of the candidate path,
+//! which is what makes them effective against symlinks pointing out of the allowed area.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -11,54 +20,80 @@ use crate::error::{PanelError, Result};
 
 #[derive(Debug, Clone)]
 pub struct LocalSandbox {
-    roots: Vec<PathBuf>,
-    unrestricted: bool,
+    allow_dirs: Vec<PathBuf>,
+    allow_all_dir: bool,
+    cwd: PathBuf,
 }
 
 impl LocalSandbox {
-    /// Build a sandbox from configured roots.
+    /// Build a sandbox from configured allowed directories, using the current process
+    /// working directory as the base for relative paths.
+    pub fn new(allow_dirs: &[PathBuf], allow_all_dir: bool) -> Result<Self> {
+        let cwd = std::env::current_dir().map_err(|e| PanelError::Local {
+            detail: format!("could not determine the working directory: {e}"),
+        })?;
+        Self::with_cwd(allow_dirs, allow_all_dir, cwd)
+    }
+
+    /// Build a sandbox with an explicit working directory (`cwd`) for resolving relative paths.
     ///
-    /// Roots are canonicalized once here, so a root reached through a symlink still
-    /// matches paths that resolve through the same link.
-    pub fn new(roots: &[PathBuf], unrestricted: bool) -> Result<Self> {
-        let mut canonical = Vec::new();
-        for root in roots {
-            if !root.exists() {
-                std::fs::create_dir_all(root).map_err(|e| PanelError::Local {
-                    detail: format!(
-                        "CALAGOPUS_LOCAL_ROOT {} does not exist and could not be created: {e}",
-                        root.display()
-                    ),
-                })?;
+    /// Allowed directories are canonicalized once here, so a directory reached through a
+    /// symlink still matches paths that resolve through the same link. Duplicate entries
+    /// (for example when `CALAGOPUS_AUTO_ALLOW_CWD=true` and `cwd` is already listed in
+    /// `CALAGOPUS_ALLOW_DIR`) are deduplicated.
+    pub fn with_cwd(allow_dirs: &[PathBuf], allow_all_dir: bool, cwd: PathBuf) -> Result<Self> {
+        let cwd = strip_verbatim(std::fs::canonicalize(&cwd).unwrap_or(cwd));
+
+        let mut canonical: Vec<PathBuf> = Vec::new();
+        if !allow_all_dir {
+            for dir in allow_dirs {
+                let candidate = if dir.is_absolute() {
+                    dir.clone()
+                } else {
+                    cwd.join(dir)
+                };
+                if !candidate.exists() {
+                    std::fs::create_dir_all(&candidate).map_err(|e| PanelError::Local {
+                        detail: format!(
+                            "CALAGOPUS_ALLOW_DIR entry {} does not exist and could not be created: {e}",
+                            candidate.display()
+                        ),
+                    })?;
+                }
+                let resolved =
+                    std::fs::canonicalize(&candidate).map_err(|e| PanelError::Local {
+                        detail: format!("could not resolve {}: {e}", candidate.display()),
+                    })?;
+                let cleaned = strip_verbatim(resolved);
+                if !canonical.iter().any(|existing| path_eq(existing, &cleaned)) {
+                    canonical.push(cleaned);
+                }
             }
-            let resolved = std::fs::canonicalize(root).map_err(|e| PanelError::Local {
-                detail: format!("could not resolve {}: {e}", root.display()),
-            })?;
-            canonical.push(strip_verbatim(resolved));
         }
         Ok(Self {
-            roots: canonical,
-            unrestricted,
+            allow_dirs: canonical,
+            allow_all_dir,
+            cwd,
         })
     }
 
-    /// Human-readable description of where local files may live.
+    /// Human-readable description of which local directories are allowed.
     #[must_use]
     pub fn describe(&self) -> String {
-        if self.unrestricted {
-            return "unrestricted (CALAGOPUS_ALLOW_ANY_LOCAL_PATH is enabled)".to_string();
+        if self.allow_all_dir {
+            return "unrestricted (CALAGOPUS_ALLOW_ALL_DIR is enabled)".to_string();
         }
-        self.roots
+        self.allow_dirs
             .iter()
-            .map(|root| root.display().to_string())
+            .map(|dir| dir.display().to_string())
             .collect::<Vec<_>>()
             .join("; ")
     }
 
-    /// The first root, used as the base for relative paths.
+    /// Process working directory used as the base for resolving relative paths.
     #[must_use]
-    pub fn primary_root(&self) -> Option<&Path> {
-        self.roots.first().map(PathBuf::as_path)
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
     }
 
     /// Resolve a path that is about to be created (it need not exist yet).
@@ -89,24 +124,23 @@ impl LocalSandbox {
         Ok(normalized)
     }
 
+    /// Resolve a user-supplied path against `cwd` when relative, or keep it as-is when absolute.
     fn join_candidate(&self, candidate: &str) -> PathBuf {
         let path = Path::new(candidate);
         if path.is_absolute() {
-            return path.to_path_buf();
-        }
-        match self.primary_root() {
-            Some(root) => root.join(path),
-            None => path.to_path_buf(),
+            path.to_path_buf()
+        } else {
+            self.cwd.join(path)
         }
     }
 
     fn verify(&self, normalized: &Path, original: &str) -> Result<()> {
-        if self.unrestricted || self.roots.is_empty() {
+        if self.allow_all_dir {
             return Ok(());
         }
 
         // Compare using the real location of the deepest existing ancestor, so a symlink
-        // inside an allowed root cannot be used to escape it.
+        // inside an allowed directory cannot be used to escape it.
         let probe = canonicalize_existing_prefix(normalized);
 
         if self.contains(&probe) {
@@ -116,45 +150,33 @@ impl LocalSandbox {
         Err(PanelError::Local {
             detail: format!(
                 "local path `{original}` resolves to {} which is outside the allowed area.\n\
-                 Allowed: {}.\n\
-                 Set CALAGOPUS_LOCAL_ROOT in the MCP server's env block to the directory you want \
-                 this tool to work in (use `;` to allow several), or pass a path inside it.",
+                 Allowed directories: {}.\n\
+                 Working directory (relative path base): {}.\n\
+                 Pass an absolute path inside an allowed directory, add the target directory to \
+                 CALAGOPUS_ALLOW_DIR (use `;` to allow several), set CALAGOPUS_AUTO_ALLOW_CWD=true \
+                 to also allow the working directory, or set CALAGOPUS_ALLOW_ALL_DIR=true to allow \
+                 any local directory.",
                 probe.display(),
-                self.describe()
+                self.describe(),
+                self.cwd.display()
             ),
         })
     }
 
     fn contains(&self, path: &Path) -> bool {
-        self.roots.iter().any(|root| path_starts_with(path, root))
+        self.allow_dirs
+            .iter()
+            .any(|dir| path_starts_with(path, dir))
     }
 }
 
-/// Require that `path` resolves inside `base`, then return it with `.` and `..` collapsed.
-///
-/// This is for tools whose own boundary is narrower than the configured [`LocalSandbox`]
-/// roots — a log snapshot must stay inside the working directory whatever the roots are.
-/// The candidate's longest existing prefix is canonicalized, so a symlink pointing out of
-/// `base` is refused before anything is written to it.
-pub fn ensure_within(base: &Path, path: &Path, label: &str) -> Result<PathBuf> {
-    let normalized = lexical_normalize(path);
-    let base = std::fs::canonicalize(base).map_err(|error| PanelError::Local {
-        detail: format!("could not resolve {label} base {}: {error}", base.display()),
-    })?;
-    let base = strip_verbatim(base);
-
-    let probe = canonicalize_existing_prefix(&normalized);
-    if !path_starts_with(&probe, &base) {
-        return Err(PanelError::Invalid {
-            detail: format!(
-                "`{label}` resolves to {} which is outside {}.\n\
-                 Pass a relative path that stays inside it.",
-                probe.display(),
-                base.display()
-            ),
-        });
+/// Platform-aware path equality. Windows paths compare case-insensitively.
+fn path_eq(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
     }
-    Ok(normalized)
 }
 
 /// Platform-aware prefix check. Windows paths compare case-insensitively.
@@ -236,22 +258,23 @@ mod tests {
     use super::*;
 
     fn sandbox() -> (LocalSandbox, PathBuf) {
-        let root = crate::testutil::scratch_dir("sandbox");
-        let sandbox = LocalSandbox::new(std::slice::from_ref(&root), false).unwrap();
-        (sandbox, root)
+        let dir = crate::testutil::scratch_dir("sandbox");
+        let sandbox =
+            LocalSandbox::with_cwd(std::slice::from_ref(&dir), false, dir.clone()).unwrap();
+        (sandbox, dir)
     }
 
     #[test]
-    fn allows_paths_inside_the_root() {
-        let (sandbox, root) = sandbox();
+    fn allows_paths_inside_an_allowed_dir() {
+        let (sandbox, dir) = sandbox();
         let resolved = sandbox.resolve_output("downloads/server.jar").unwrap();
-        let canonical_root = strip_verbatim(std::fs::canonicalize(&root).unwrap());
+        let canonical_dir = strip_verbatim(std::fs::canonicalize(&dir).unwrap());
 
         assert!(
-            resolved.starts_with(&canonical_root),
+            resolved.starts_with(&canonical_dir),
             "{} is not inside {}",
             resolved.display(),
-            canonical_root.display()
+            canonical_dir.display()
         );
         // Paths handed back to a caller must be the ordinary form, not the extended-length
         // form `canonicalize` produces on Windows.
@@ -264,15 +287,57 @@ mod tests {
     }
 
     #[test]
+    fn resolves_relative_paths_against_cwd_not_allow_dir() {
+        let allow = crate::testutil::scratch_dir("allow-only");
+        let cwd = crate::testutil::scratch_dir("cwd-only");
+
+        // cwd is NOT in allow_dirs: relative paths resolve against cwd and are refused,
+        // while absolute paths inside allow_dirs succeed.
+        let strict =
+            LocalSandbox::with_cwd(std::slice::from_ref(&allow), false, cwd.clone()).unwrap();
+        let err = strict.resolve_output("downloads/server.jar").unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("outside the allowed area"), "{message}");
+        assert!(message.contains("CALAGOPUS_ALLOW_DIR"), "{message}");
+
+        let abs_in_allow = allow.join("downloads").join("server.jar");
+        let resolved = strict
+            .resolve_output(&abs_in_allow.to_string_lossy())
+            .unwrap();
+        assert!(resolved.starts_with(strip_verbatim(std::fs::canonicalize(&allow).unwrap())));
+
+        // When cwd IS also in allow_dirs (e.g. CALAGOPUS_AUTO_ALLOW_CWD=true), relative
+        // paths still resolve against cwd — NOT against allow_dirs[0].
+        let with_cwd =
+            LocalSandbox::with_cwd(&[allow.clone(), cwd.clone()], false, cwd.clone()).unwrap();
+        let resolved = with_cwd.resolve_output("downloads/server.jar").unwrap();
+        let canonical_cwd = strip_verbatim(std::fs::canonicalize(&cwd).unwrap());
+        assert!(
+            resolved.starts_with(&canonical_cwd),
+            "expected relative path to resolve under cwd {}, got {}",
+            canonical_cwd.display(),
+            resolved.display()
+        );
+    }
+
+    #[test]
+    fn deduplicates_allowed_directories() {
+        let dir = crate::testutil::scratch_dir("dedup");
+        let sandbox =
+            LocalSandbox::with_cwd(&[dir.clone(), dir.clone()], false, dir.clone()).unwrap();
+        assert_eq!(sandbox.allow_dirs.len(), 1);
+    }
+
+    #[test]
     fn rejects_escaping_paths() {
-        let (sandbox, _root) = sandbox();
+        let (sandbox, _dir) = sandbox();
         assert!(sandbox.resolve_output("../escape.txt").is_err());
         assert!(sandbox.resolve_output("nested/../../escape.txt").is_err());
     }
 
     #[test]
-    fn rejects_absolute_paths_outside_the_root() {
-        let (sandbox, _root) = sandbox();
+    fn rejects_absolute_paths_outside_allowed_dirs() {
+        let (sandbox, _dir) = sandbox();
         let outside = if cfg!(windows) {
             "C:\\Windows\\System32\\drivers\\etc\\hosts"
         } else {
@@ -282,10 +347,11 @@ mod tests {
     }
 
     #[test]
-    fn unrestricted_mode_allows_anything() {
-        let root = crate::testutil::scratch_dir("any");
-        let sandbox = LocalSandbox::new(&[root], true).unwrap();
+    fn allow_all_dir_mode_allows_anything() {
+        let cwd = crate::testutil::scratch_dir("any");
+        let sandbox = LocalSandbox::with_cwd(&[], true, cwd).unwrap();
         assert!(sandbox.resolve_output("../outside.txt").is_ok());
+        assert!(sandbox.describe().contains("CALAGOPUS_ALLOW_ALL_DIR"));
     }
 
     #[test]

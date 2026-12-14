@@ -352,3 +352,30 @@ async fn download_refuses_a_missing_remote_path() {
         .unwrap();
     assert_tool_error(&result, "does not exist on this server");
 }
+
+#[tokio::test]
+async fn download_resolves_relative_paths_against_cwd_not_allow_dirs() {
+    let state = MockState::new(&[("/motd.txt", b"hello")], &["/"]);
+    let base = serve(std::sync::Arc::clone(&state)).await;
+    let allowed = scratch_dir("dl-allowed");
+    let cwd = scratch_dir("dl-cwd");
+    let mut config = test_config(&base, allowed.clone(), false, Some(SERVER_NAME));
+    config.allow_dirs.push(cwd.clone());
+    let harness = Harness::with_config_and_cwd(state, config, cwd.clone());
+
+    let result = harness
+        .server
+        .server_download(parameters(DownloadArgs {
+            server: None,
+            remote_path: "/motd.txt".to_string(),
+            local_path: Some("sub/motd.txt".to_string()),
+            overwrite: None,
+            dry_run: None,
+            max_files: None,
+        }))
+        .await
+        .unwrap();
+    assert_ok(&result);
+    assert_eq!(std::fs::read(cwd.join("sub/motd.txt")).unwrap(), b"hello");
+    assert!(!allowed.join("sub/motd.txt").exists());
+}

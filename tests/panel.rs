@@ -28,6 +28,18 @@ async fn panel_info_reports_the_account_and_key() {
     assert_eq!(structured["account"]["username"], "testuser");
     assert_eq!(structured["server_count"], 1);
     assert!(
+        structured["allowed_dirs"]
+            .as_str()
+            .is_some_and(|dirs| !dirs.is_empty()),
+        "panel_info should report allowed_dirs"
+    );
+    assert!(
+        structured["cwd"]
+            .as_str()
+            .is_some_and(|cwd| !cwd.is_empty()),
+        "panel_info should report cwd"
+    );
+    assert!(
         structured["api_key_hint"]
             .as_str()
             .unwrap()

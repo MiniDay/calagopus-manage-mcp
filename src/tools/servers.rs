@@ -9,7 +9,7 @@ use rmcp::{tool, tool_router};
 
 use crate::error::PanelError;
 use crate::model::{human_bytes, human_duration_ms};
-use crate::{localfs, snapshot};
+use crate::snapshot;
 
 use super::args::{CommandArgs, LogsArgs, PowerArgs, ServerArgs, SnapshotLogsArgs};
 use super::render::{
@@ -419,13 +419,16 @@ impl CalagopusServer {
     /// Write the last n console lines to a local UTF-8 file.
     #[tool(
         name = "calagopus_server_snapshot_logs",
-        description = "Write the last n console lines to a UTF-8 file inside the current working \
-                       directory and return its absolute path, so the file can be searched with rg, grep or \
-                       an editor without putting the text into the context window. Full lines and stack \
-                       traces are kept; terminal escape sequences are stripped by default and kept verbatim \
-                       with `strip_ansi: false`. Files are named {server}-yyyy-mm-dd hh-mm-ss-sss.log, an \
-                       existing file of that name is overwritten, and `save_dir` may only be a relative \
-                       subdirectory that stays inside the working directory. Requires `control.read-console`."
+        description = "Write the last n console lines to a UTF-8 file in an allowed local directory \
+                       and return its absolute path, so the file can be searched with rg, grep or an \
+                       editor without putting the text into the context window. Full lines and stack \
+                       traces are kept; terminal escape sequences are stripped by default and kept \
+                       verbatim with `strip_ansi: false`. Files are named \
+                       {server}-yyyy-mm-dd hh-mm-ss-sss.log, and an existing file of that name is \
+                       overwritten. Prefer passing an absolute `save_dir`; relative paths (including \
+                       the default `logs`) resolve against the process working directory, and the \
+                       resolved directory must stay within the allowed local directories. Requires \
+                       `control.read-console`."
     )]
     pub async fn server_snapshot_logs(
         &self,
@@ -442,16 +445,6 @@ impl CalagopusServer {
             .unwrap_or(DEFAULT_SNAPSHOT_LINES)
             .clamp(1, MAX_LOG_LINES);
 
-        // The base is the process working directory — the project the agent is working in —
-        // so that `rg logs/…`, which is the whole point of a snapshot, finds the file.
-        let cwd = match std::env::current_dir() {
-            Ok(cwd) => cwd,
-            Err(error) => {
-                return tool_error(PanelError::Local {
-                    detail: format!("could not determine the working directory: {error}"),
-                });
-            }
-        };
         let save_dir = args
             .save_dir
             .as_deref()
@@ -459,15 +452,9 @@ impl CalagopusServer {
             .filter(|value| !value.is_empty())
             .unwrap_or(snapshot::DEFAULT_SAVE_DIR);
 
-        let directory = match snapshot::resolve_dir(&cwd, save_dir) {
+        let directory = match snapshot::resolve_dir(&self.sandbox, save_dir) {
             Ok(directory) => directory,
             Err(err) => return tool_error(err),
-        };
-        // The working directory is this tool's own boundary; the local sandbox is the
-        // crate-wide one. A snapshot must not be the one write that slips past the latter.
-        let directory = match self.sandbox.verify_path(&directory) {
-            Ok(directory) => directory,
-            Err(err) => return tool_error(snapshot_sandbox_error(err, &cwd)),
         };
 
         // Fetch first, then write: a panel that refuses the log leaves the disk untouched.
@@ -484,14 +471,10 @@ impl CalagopusServer {
 
         let file_path = directory.join(snapshot::file_name(&server.name, &captured));
         // Check the finished path too: a pre-existing symlink of that name would otherwise
-        // redirect the write somewhere else, and resolving it is what these checks do.
-        let file_path = match localfs::ensure_within(&cwd, &file_path, "snapshot file") {
-            Ok(file_path) => file_path,
-            Err(err) => return tool_error(err),
-        };
+        // redirect the write somewhere else, and resolving it is what this check does.
         let file_path = match self.sandbox.verify_path(&file_path) {
             Ok(file_path) => file_path,
-            Err(err) => return tool_error(snapshot_sandbox_error(err, &cwd)),
+            Err(err) => return tool_error(err),
         };
 
         let overwritten = match snapshot::write_file(&file_path, &content).await {
@@ -550,19 +533,4 @@ impl CalagopusServer {
 
         ok_json(out, text)
     }
-}
-
-/// Explain a sandbox refusal in this tool's terms.
-///
-/// The generic message names `CALAGOPUS_LOCAL_ROOT` but not why a path under the working
-/// directory was refused, which is the confusing part: the working directory itself is no
-/// longer inside the allowed area.
-fn snapshot_sandbox_error(error: impl std::fmt::Display, cwd: &std::path::Path) -> String {
-    format!(
-        "{error}\n\
-         Snapshots are written under the working directory ({}), which must also be inside the \
-         local allowed area. Add that directory to CALAGOPUS_LOCAL_ROOT, or launch the MCP server \
-         from a directory that is already allowed.",
-        cwd.display()
-    )
 }

@@ -24,10 +24,13 @@ pub struct Config {
     pub connect_timeout: Duration,
     /// Accept self-signed / otherwise invalid TLS certificates.
     pub insecure_tls: bool,
-    /// Directories that local file paths must stay inside.
-    pub local_roots: Vec<PathBuf>,
-    /// Disable the local path sandbox entirely. Off unless explicitly requested.
-    pub allow_any_local_path: bool,
+    /// Directories that local file paths must stay inside (security allowlist).
+    pub allow_dirs: Vec<PathBuf>,
+    /// Always include the process working directory in `allow_dirs`, even when
+    /// `CALAGOPUS_ALLOW_DIR` is non-empty.
+    pub auto_allow_cwd: bool,
+    /// Allow operating on any local directory (disables the allowlist). Off unless explicitly requested.
+    pub allow_all_dir: bool,
     /// Only register read-only tools.
     pub read_only: bool,
     /// Verify that the panel is reachable and the key is accepted before serving.
@@ -67,15 +70,19 @@ impl Config {
             ));
         }
 
-        let local_roots = match env_var("CALAGOPUS_LOCAL_ROOT") {
-            Some(value) => parse_roots(&value)?,
-            None => vec![std::env::current_dir().map_err(|e| {
-                format!("could not determine the working directory for the local-file sandbox: {e}")
-            })?],
-        };
-        if local_roots.is_empty() {
-            return Err("CALAGOPUS_LOCAL_ROOT was set but contained no usable paths".to_string());
-        }
+        let allow_all_dir = env_bool("CALAGOPUS_ALLOW_ALL_DIR", false);
+        let auto_allow_cwd = env_bool("CALAGOPUS_AUTO_ALLOW_CWD", false);
+        let raw_allow_dir = env_var("CALAGOPUS_ALLOW_DIR");
+        let home = home_dir();
+        let cwd = std::env::current_dir().map_err(|e| {
+            format!("could not determine the working directory for local path resolution: {e}")
+        })?;
+        let allow_dirs = resolve_allow_dirs(
+            raw_allow_dir.as_deref(),
+            auto_allow_cwd,
+            &cwd,
+            home.as_deref(),
+        )?;
 
         let default_server = env_var("CALAGOPUS_DEFAULT_SERVER");
 
@@ -89,8 +96,9 @@ impl Config {
                 env_u64("CALAGOPUS_CONNECT_TIMEOUT_MS", 15_000).max(1_000),
             ),
             insecure_tls: env_bool("CALAGOPUS_INSECURE_TLS", false),
-            local_roots,
-            allow_any_local_path: env_bool("CALAGOPUS_ALLOW_ANY_LOCAL_PATH", false),
+            allow_dirs,
+            auto_allow_cwd,
+            allow_all_dir,
             read_only: env_bool("CALAGOPUS_READ_ONLY", false),
             verify_on_startup: !env_bool("CALAGOPUS_SKIP_STARTUP_CHECK", false),
             default_server,
@@ -130,8 +138,9 @@ impl Config {
             timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
             connect_timeout: Duration::from_millis(15_000),
             insecure_tls: false,
-            local_roots: vec![cwd],
-            allow_any_local_path: false,
+            allow_dirs: vec![cwd],
+            auto_allow_cwd: false,
+            allow_all_dir: false,
             read_only: env_bool("CALAGOPUS_READ_ONLY", false),
             verify_on_startup: true,
             default_server: env_var("CALAGOPUS_DEFAULT_SERVER"),
@@ -179,24 +188,45 @@ fn env_u64(name: &str, default: u64) -> u64 {
     }
 }
 
-/// Split `CALAGOPUS_LOCAL_ROOT` into roots, expanding a leading `~`.
-fn parse_roots(value: &str) -> Result<Vec<PathBuf>, String> {
-    let home = home_dir();
+/// Resolve the effective allowed local directories from `CALAGOPUS_ALLOW_DIR`,
+/// `CALAGOPUS_AUTO_ALLOW_CWD`, and the process working directory `cwd`.
+///
+/// - When `CALAGOPUS_ALLOW_DIR` is unset or yields no paths, `cwd` is used automatically.
+/// - When `CALAGOPUS_AUTO_ALLOW_CWD` is true, `cwd` is always included regardless of whether
+///   `CALAGOPUS_ALLOW_DIR` is empty.
+fn resolve_allow_dirs(
+    raw_allow_dir: Option<&str>,
+    auto_allow_cwd: bool,
+    cwd: &Path,
+    home: Option<&Path>,
+) -> Result<Vec<PathBuf>, String> {
+    let mut dirs = match raw_allow_dir {
+        Some(value) => parse_allow_dirs(value, home)?,
+        None => Vec::new(),
+    };
+    if dirs.is_empty() || auto_allow_cwd {
+        dirs.push(cwd.to_path_buf());
+    }
+    Ok(dirs)
+}
+
+/// Split `CALAGOPUS_ALLOW_DIR` into directories, expanding a leading `~`.
+fn parse_allow_dirs(value: &str, home: Option<&Path>) -> Result<Vec<PathBuf>, String> {
     value
         .split(';')
         .map(str::trim)
         .filter(|part| !part.is_empty())
-        .map(|part| expand_root(part, home.as_deref()))
+        .map(|part| expand_dir(part, home))
         .collect()
 }
 
-/// Expand a leading `~` in one configured root.
+/// Expand a leading `~` in one configured allowed directory.
 ///
 /// Without this, `~/Minecraft` stays a *relative* path, and because the sandbox creates a
-/// root that does not exist yet it would silently make a directory literally called `~` —
-/// a wrong answer instead of an error. Only `~` and `~/…` are expanded; `~user` is left
-/// alone because another user's home cannot be resolved portably.
-fn expand_root(part: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+/// configured directory that does not exist yet it would silently make a directory literally
+/// called `~` — a wrong answer instead of an error. Only `~` and `~/…` are expanded; `~user`
+/// is left alone because another user's home cannot be resolved portably.
+fn expand_dir(part: &str, home: Option<&Path>) -> Result<PathBuf, String> {
     let Some(rest) = part.strip_prefix('~') else {
         return Ok(PathBuf::from(part));
     };
@@ -206,7 +236,7 @@ fn expand_root(part: &str, home: Option<&Path>) -> Result<PathBuf, String> {
 
     let home = home.ok_or_else(|| {
         format!(
-            "CALAGOPUS_LOCAL_ROOT contains `{part}`, but neither HOME nor USERPROFILE is set, \
+            "CALAGOPUS_ALLOW_DIR contains `{part}`, but neither HOME nor USERPROFILE is set, \
              so `~` cannot be expanded. Use an absolute path instead."
         )
     })?;
@@ -304,9 +334,48 @@ mod tests {
     }
 
     #[test]
-    fn parses_multiple_roots() {
-        let roots = parse_roots("Z:\\a ; D:\\b;;").unwrap();
-        assert_eq!(roots.len(), 2);
+    fn parses_multiple_allow_dirs() {
+        let dirs = parse_allow_dirs("Z:\\a ; D:\\b;;", None).unwrap();
+        assert_eq!(dirs.len(), 2);
+        assert_eq!(dirs[0], PathBuf::from("Z:\\a"));
+        assert_eq!(dirs[1], PathBuf::from("D:\\b"));
+    }
+
+    #[test]
+    fn resolves_allow_dirs_with_cwd_and_auto_allow_cwd() {
+        let cwd = Path::new("/work/project");
+
+        // Unset or empty CALAGOPUS_ALLOW_DIR automatically falls back to cwd.
+        assert_eq!(
+            resolve_allow_dirs(None, false, cwd, None).unwrap(),
+            vec![PathBuf::from("/work/project")]
+        );
+        assert_eq!(
+            resolve_allow_dirs(Some("  ; ; "), false, cwd, None).unwrap(),
+            vec![PathBuf::from("/work/project")]
+        );
+
+        // Non-empty CALAGOPUS_ALLOW_DIR with auto_allow_cwd=false does not add cwd.
+        assert_eq!(
+            resolve_allow_dirs(Some("/data/a;/data/b"), false, cwd, None).unwrap(),
+            vec![PathBuf::from("/data/a"), PathBuf::from("/data/b")]
+        );
+
+        // Non-empty CALAGOPUS_ALLOW_DIR with auto_allow_cwd=true always includes cwd.
+        assert_eq!(
+            resolve_allow_dirs(Some("/data/a;/data/b"), true, cwd, None).unwrap(),
+            vec![
+                PathBuf::from("/data/a"),
+                PathBuf::from("/data/b"),
+                PathBuf::from("/work/project"),
+            ]
+        );
+
+        // Empty CALAGOPUS_ALLOW_DIR with auto_allow_cwd=true includes cwd once.
+        assert_eq!(
+            resolve_allow_dirs(None, true, cwd, None).unwrap(),
+            vec![PathBuf::from("/work/project")]
+        );
     }
 
     #[test]
@@ -314,28 +383,28 @@ mod tests {
         let home = Path::new("/home/u");
 
         assert_eq!(
-            expand_root("~/Minecraft", Some(home)).unwrap(),
+            expand_dir("~/Minecraft", Some(home)).unwrap(),
             PathBuf::from("/home/u/Minecraft")
         );
         assert_eq!(
-            expand_root("~", Some(home)).unwrap(),
+            expand_dir("~", Some(home)).unwrap(),
             PathBuf::from("/home/u")
         );
         assert_eq!(
-            expand_root("~/a/b", Some(home)).unwrap(),
+            expand_dir("~/a/b", Some(home)).unwrap(),
             PathBuf::from("/home/u/a/b")
         );
         // Everything else is taken literally.
         assert_eq!(
-            expand_root("/abs/path", Some(home)).unwrap(),
+            expand_dir("/abs/path", Some(home)).unwrap(),
             PathBuf::from("/abs/path")
         );
         assert_eq!(
-            expand_root("relative/dir", Some(home)).unwrap(),
+            expand_dir("relative/dir", Some(home)).unwrap(),
             PathBuf::from("relative/dir")
         );
         assert_eq!(
-            expand_root("~someone/x", Some(home)).unwrap(),
+            expand_dir("~someone/x", Some(home)).unwrap(),
             PathBuf::from("~someone/x")
         );
     }
@@ -343,11 +412,12 @@ mod tests {
     /// An unexpandable `~` must be an error, never a directory literally named `~`.
     #[test]
     fn refuses_to_expand_a_tilde_without_a_home() {
-        let error = expand_root("~/Minecraft", None).unwrap_err();
+        let error = expand_dir("~/Minecraft", None).unwrap_err();
         assert!(error.contains("HOME"), "{error}");
-        // A root that does not use `~` is unaffected by the missing home.
+        assert!(error.contains("CALAGOPUS_ALLOW_DIR"), "{error}");
+        // A directory that does not use `~` is unaffected by the missing home.
         assert_eq!(
-            expand_root("/abs/path", None).unwrap(),
+            expand_dir("/abs/path", None).unwrap(),
             PathBuf::from("/abs/path")
         );
     }

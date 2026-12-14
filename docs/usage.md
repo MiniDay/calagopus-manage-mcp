@@ -82,8 +82,9 @@ The tools then appear as `mcp__calagopus__calagopus_server_status` and so on.
 | --- | --- | --- |
 | `CALAGOPUS_URL` | **required** | Panel base URL. `https://`, a bare host, a trailing `/` and a trailing `/api` are all normalized. |
 | `CALAGOPUS_API_KEY` | **required** | A key from Account → API Keys. |
-| `CALAGOPUS_LOCAL_ROOT` | the process working directory | Optional list of allowed local directories, separated by `;` (e.g. `D:\Minecraft;Z:\VibeProjects`). Relative local paths resolve against the first directory, and a leading `~` expands to the home directory (e.g. `~/Minecraft`). |
-| `CALAGOPUS_ALLOW_ANY_LOCAL_PATH` | `false` | Drops the local path sandbox entirely. Only for a machine you fully trust the agent on. |
+| `CALAGOPUS_ALLOW_DIR` | the process working directory (when unset or empty) | Optional list of allowed local directories, separated by `;` (e.g. `D:\Minecraft;Z:\VibeProjects`). A leading `~` expands to the home directory (e.g. `~/Minecraft`). Only controls the security allowlist; relative paths always resolve against the process working directory (`cwd`). |
+| `CALAGOPUS_AUTO_ALLOW_CWD` | `false` | When `true`, always includes the process working directory (`cwd`) in the allowed directories, even when `CALAGOPUS_ALLOW_DIR` is non-empty. |
+| `CALAGOPUS_ALLOW_ALL_DIR` | `false` | Allows operating on any local directory (disables the local directory allowlist). Only for a machine you fully trust the agent on. |
 | `CALAGOPUS_DEFAULT_SERVER` | – | Server used when a tool call omits `server`. |
 | `CALAGOPUS_READ_ONLY` | `false` | Hides `calagopus_server_power`, `calagopus_server_command` and `calagopus_server_upload`, so the agent cannot change anything. |
 | `CALAGOPUS_SKIP_STARTUP_CHECK` | `false` | Start even when the panel cannot be reached or the key is refused. By default startup verifies the panel and exits with an error instead. |
@@ -97,19 +98,29 @@ The tools then appear as `mcp__calagopus__calagopus_server_status` and so on.
 
 ### Where local paths come from
 
-**Leave `CALAGOPUS_LOCAL_ROOT` unset if you want transfers to follow your project and your
-client starts the MCP server in that project directory.** The local path sandbox uses that
-directory, so relative local paths and downloads with no destination resolve there.
+Local path handling separates two concerns completely:
 
-Set `CALAGOPUS_LOCAL_ROOT` when you want to restrict uploads and downloads to specific
-directories, or when the client's launch directory differs from the directory you want to
-use. Call `calagopus_panel_info` and check `local_roots` to see the active roots.
+* **Allowed directories (`CALAGOPUS_ALLOW_DIR`, `CALAGOPUS_AUTO_ALLOW_CWD`, `CALAGOPUS_ALLOW_ALL_DIR`)**
+  only answer *which local directories may be accessed* (the security allowlist).
+* **The process working directory (`cwd`)** only answers *where relative paths resolve from*
+  (the path base).
 
-`calagopus_server_snapshot_logs` always resolves `save_dir` against the process working
-directory (that is what makes `rg logs/` find a snapshot), and additionally requires the result
-to be inside one of the roots above. With the default root — the working directory — both rules
-are the same. If you set a root elsewhere, a snapshot is refused with an error naming it; add
-the working directory to `CALAGOPUS_LOCAL_ROOT` to allow snapshots there.
+**Prefer passing absolute paths** for `local_path` and `save_dir` in every tool call. If you
+pass a relative path (or omit `local_path` on download, which defaults to `.`, or omit
+`save_dir` on snapshot, which defaults to `logs`), it always resolves against the process
+working directory (`cwd`) — never against the first entry of `CALAGOPUS_ALLOW_DIR`.
+
+* **When `CALAGOPUS_ALLOW_DIR` is unset or empty**, `cwd` is automatically treated as the
+  allowed directory. Leave it unset if you want local operations to follow your project and
+  your client starts the MCP server in that project directory.
+* **When `CALAGOPUS_ALLOW_DIR` is set**, only paths inside those listed directories are
+  allowed — unless you also set `CALAGOPUS_AUTO_ALLOW_CWD=true`, which always adds `cwd` to the
+  allowed directories as well.
+* **When `CALAGOPUS_ALLOW_ALL_DIR=true`**, any local directory is allowed.
+
+All three local-file tools (`calagopus_server_download`, `calagopus_server_upload`, and
+`calagopus_server_snapshot_logs`) follow these exact same rules. Call `calagopus_panel_info`
+and check `allowed_dirs` and `cwd` to see the active allowlist and working directory.
 
 For stdio, the MCP client launches the server as a subprocess. Each client determines the
 working directory, environment, and number of server instances.
@@ -153,11 +164,12 @@ Two consequences worth planning for:
   the context window. Terminal colour codes are stripped by default; pass `strip_ansi: false`
   to either log tool to keep the console exactly as the server wrote it.
 * **Snapshots are local files.** `calagopus_server_snapshot_logs` writes the console tail to
-  `{server}-yyyy-mm-dd hh-mm-ss-sss.log` under `save_dir` (default `logs`), relative to the
-  working directory, and returns the absolute path so `rg`, `grep` or an editor can search it.
-  Complete lines and stack traces are kept; terminal escapes are stripped by default and kept
-  verbatim with `strip_ansi: false`. An existing file of the same name is overwritten.
-  `save_dir` must be relative and must resolve inside the working directory.
+  `{server}-yyyy-mm-dd hh-mm-ss-sss.log` under `save_dir` (default `logs`) and returns the
+  absolute path so `rg`, `grep` or an editor can search it. Complete lines and stack traces are
+  kept; terminal escapes are stripped by default and kept verbatim with `strip_ansi: false`. An
+  existing file of the same name is overwritten. Absolute paths are recommended for `save_dir`;
+  relative paths resolve against the process working directory (`cwd`), and the resolved
+  directory must stay inside the allowed local directories.
 * **A console command needs a live container (not necessarily a booted game).** The panel
   accepts `/command` while the server is `starting` or `running`; only once it is `offline`
   does it refuse, answering a bare HTTP 500 that this MCP annotates with the likely cause.
@@ -198,4 +210,4 @@ Two consequences worth planning for:
 | Self-signed certificate error | Set `CALAGOPUS_INSECURE_TLS=true`, or install the panel's CA in the Windows certificate store. |
 | Downloads work but uploads fail with 413 | The node's `api.upload_limit` (default 100 MiB) rejected the file. Raise it, or use SFTP for very large files. |
 | A tool call times out on a big transfer | Raise the client's per-call timeout (`toolCallTimeoutMs` in DSH; default 60 s). |
-| `local path … is outside the allowed area` | Use a path within one of the allowed directories shown in the error, or set `CALAGOPUS_LOCAL_ROOT` if you want to allow a different directory. |
+| `local path … is outside the allowed area` | Pass an absolute path within one of the allowed directories shown in the error, add the target directory to `CALAGOPUS_ALLOW_DIR`, set `CALAGOPUS_AUTO_ALLOW_CWD=true` to also allow the working directory, or set `CALAGOPUS_ALLOW_ALL_DIR=true` to allow any local directory. |

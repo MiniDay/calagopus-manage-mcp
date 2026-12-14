@@ -77,8 +77,9 @@
 | --- | --- | --- |
 | `CALAGOPUS_URL` | **必填** | 面板的基础 URL。程序会规范化带 `https://` 的 URL、单独的主机名，以及末尾带 `/` 或 `/api` 的地址。 |
 | `CALAGOPUS_API_KEY` | **必填** | 从 Account → API Keys 获取的密钥。 |
-| `CALAGOPUS_LOCAL_ROOT` | 进程的工作目录 | 可选。指定允许读写的本地目录，可用 `;` 分隔多个目录，例如 `D:\Minecraft;Z:\VibeProjects`。相对路径以第一个目录为基准，开头的 `~` 会展开为用户主目录，例如 `~/Minecraft`。 |
-| `CALAGOPUS_ALLOW_ANY_LOCAL_PATH` | `false` | 完全关闭本地路径沙箱。仅在你完全信任智能体访问此机器时使用。 |
+| `CALAGOPUS_ALLOW_DIR` | 为空时默认为进程工作目录 | 可选。允许操作的本地目录列表，使用 `;` 分隔多个路径（例如 `D:\Minecraft;Z:\VibeProjects`），开头的 `~` 会展开为用户主目录（例如 `~/Minecraft`）。仅用于安全白名单控制，不影响相对路径的解析基准。 |
+| `CALAGOPUS_AUTO_ALLOW_CWD` | `false` | 设为 `true` 时，无论 `CALAGOPUS_ALLOW_DIR` 是否为空，都会将进程工作目录（`cwd`）视为允许目录。 |
+| `CALAGOPUS_ALLOW_ALL_DIR` | `false` | 设为 `true` 时，允许操作任何本地目录（关闭本地目录白名单）。仅在你完全信任智能体访问此机器时使用。 |
 | `CALAGOPUS_DEFAULT_SERVER` | — | 工具调用省略 `server` 参数时使用的服务器。 |
 | `CALAGOPUS_READ_ONLY` | `false` | 隐藏 `calagopus_server_power`、`calagopus_server_command` 和 `calagopus_server_upload`，阻止智能体通过这些工具更改服务器。 |
 | `CALAGOPUS_SKIP_STARTUP_CHECK` | `false` | 面板无法访问或密钥被拒绝时也允许启动。默认会在启动时验证面板，验证失败时会报错退出。 |
@@ -92,11 +93,18 @@
 
 ### 本地路径如何确定
 
-**如果希望上传和下载随项目切换，且客户端会在项目目录中启动 MCP 服务器，请省略 `CALAGOPUS_LOCAL_ROOT`。** 本地路径沙箱会使用该目录。相对路径以该目录为基准，省略下载目标时也会下载到该目录。
+本地路径处理将两件事彻底解耦：
 
-如果希望将上传和下载限制在指定目录内，或客户端的启动目录与你希望使用的目录不同，可以显式设置 `CALAGOPUS_LOCAL_ROOT`。调用 `calagopus_panel_info` 并查看 `local_roots`，即可确认实际生效的目录。
+- **`CALAGOPUS_ALLOW_DIR`（配合 `CALAGOPUS_AUTO_ALLOW_CWD` 与 `CALAGOPUS_ALLOW_ALL_DIR`）** 只回答“哪些目录允许访问”（安全白名单）。
+- **进程工作目录（`cwd`）** 只回答“传入相对路径时从哪解析”（路径基准）。
 
-`calagopus_server_snapshot_logs` 始终以进程的工作目录为基准解析 `save_dir`，这样 `rg logs/` 才能找到快照；同时要求结果仍位于上面的某个根目录内。使用默认根目录（即工作目录）时，两条规则一致。如果把根目录设置到别处，快照会被拒绝并在错误中说明；将工作目录加入 `CALAGOPUS_LOCAL_ROOT` 即可允许在该处生成快照。
+**所有涉及本地路径的工具调用都建议传入绝对路径。** 如果传入相对路径（或下载省略 `local_path` 默认 `.`，快照省略 `save_dir` 默认 `logs`），始终以进程工作目录（`cwd`）为基准解析，不会以 `CALAGOPUS_ALLOW_DIR` 的第一项为基准。
+
+- **`CALAGOPUS_ALLOW_DIR` 未设置或为空时**，会自动将进程工作目录（`cwd`）视为允许目录。如果希望操作随项目切换，且客户端会在项目目录中启动 MCP 服务器，保持留空即可。
+- **设置了 `CALAGOPUS_ALLOW_DIR` 时**，默认仅允许访问列表中的目录；如果同时希望允许访问进程工作目录，设置 `CALAGOPUS_AUTO_ALLOW_CWD=true` 即可。
+- **设置 `CALAGOPUS_ALLOW_ALL_DIR=true` 时**，允许操作任何本地目录。
+
+`calagopus_server_download`、`calagopus_server_upload` 和 `calagopus_server_snapshot_logs` 均遵循这套统一规则。调用 `calagopus_panel_info` 并查看 `allowed_dirs` 和 `cwd`，即可确认当前生效的允许目录和工作目录。
 
 MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子进程启动。工作目录、环境变量和客户端保留的实例数量均由客户端决定。因此，默认根目录取决于客户端从哪个目录启动进程。
 
@@ -117,7 +125,7 @@ MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子�
 - **启停操作会等待状态变化。** `wait_seconds` 默认为 180 秒（3 分钟），上限为 300 秒。结果中的 `settled` 表示是否观察到了预期状态。`settled: false` 表示等待结束时操作仍在进行。
 - **只有服务器处于 `running` 时才会发送 `stop` 和 `restart`。** Calagopus 本身在任何状态下都接受这两项操作，但不同服务端软件对启动期间收到的停止命令有不同处理方式。Minecraft 会把命令排队，启动完成后再停止。Velocity 会丢弃 `exit` 命令，导致面板一直显示 `stopping`。因此，本工具先读取当前状态，在其他状态下会拒绝 `stop` 和 `restart` 并说明原因。可以等待服务器进入 `running`，或用 `kill` 强制终止卡住的服务器。`start` 和 `kill` 不受此状态限制。
 - **日志同时受行数和字符数限制。** 面板最多返回 1000 行。如果日志超出 `max_chars`（默认 20000），只保留最新的字符，以免日志占满上下文窗口。终端颜色转义序列默认会被移除；两个日志工具都支持传入 `strip_ansi: false`，以保留服务器实际写入的控制台内容。
-- **快照保存在本地。** `calagopus_server_snapshot_logs` 会把控制台日志写入工作目录下 `save_dir`（默认 `logs`）中的 `{服务器名}-yyyy-mm-dd hh-mm-ss-sss.log`，并返回绝对路径，供 `rg`、`grep` 或编辑器检索。工具会保留完整行和堆栈跟踪；终端转义序列默认被移除，传入 `strip_ansi: false` 可原样保留。同名文件会被直接覆盖。`save_dir` 必须是相对路径，且解析后仍须位于工作目录内。
+- **快照保存在本地。** `calagopus_server_snapshot_logs` 会把控制台日志写入 `save_dir`（默认 `logs`）中的 `{服务器名}-yyyy-mm-dd hh-mm-ss-sss.log`，并返回绝对路径，供 `rg`、`grep` 或编辑器检索。工具会保留完整行和堆栈跟踪；终端转义序列默认被移除，传入 `strip_ansi: false` 可原样保留。同名文件会被直接覆盖。建议为 `save_dir` 传入绝对路径；如果传入相对路径，则以进程工作目录（`cwd`）为基准解析，且解析结果必须位于允许操作的本地目录内。
 - **发送控制台命令要求容器已启动，游戏可以仍在启动。** 面板在服务器处于 `starting` 或 `running` 时接受 `/command` 请求。服务器处于 `offline` 时，面板会返回没有详细说明的 HTTP 500，本工具会在错误中补充可能的原因。
 - **传输目录会保留原目录结构**，行为类似 `scp -r`。将 `/plugins` 下载到 `D:\out` 会写入 `D:\out\plugins\…`。以 `remote_path: "/"` 上传 `D:\cfg\plugins` 会写入 `/plugins/…`。
 - **下载单个文件时，`local_path` 可以是目录或具体文件路径。** 已存在的目录、以路径分隔符结尾的路径，以及尚不存在且无扩展名的路径（例如 `D:\backups`），都会被视为目标目录并保留远程文件名。其他路径会直接作为目标文件路径使用。
@@ -143,4 +151,4 @@ MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子�
 | 自签名证书错误 | 设置 `CALAGOPUS_INSECURE_TLS=true`，或将面板的 CA 安装到 Windows 证书存储中。 |
 | 下载正常，但上传返回 HTTP 413 | 文件超出节点的 `api.upload_limit`，默认为 100 MiB。可提高该限制，或使用 SFTP 传输很大的文件。 |
 | 传输大文件时工具调用超时 | 提高 MCP 客户端的单次调用超时。DSH 的配置项是 `toolCallTimeoutMs`，默认 60 秒。 |
-| `local path … is outside the allowed area` | 请使用错误信息中列出的允许目录内的路径。需要允许其他目录时，可以设置 `CALAGOPUS_LOCAL_ROOT`。 |
+| `local path … is outside the allowed area` | 请传入允许目录内的绝对路径，或将目标目录加入 `CALAGOPUS_ALLOW_DIR`；也可以设置 `CALAGOPUS_AUTO_ALLOW_CWD=true` 允许工作目录，或设置 `CALAGOPUS_ALLOW_ALL_DIR=true` 允许所有本地目录。 |

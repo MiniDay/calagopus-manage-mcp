@@ -22,7 +22,7 @@ MCP 客户端将其作为子进程启动，通过 **stdio** 的 stdin 和 stdout
 
 1. **API 密钥自身的权限。** 由面板强制执行。即使智能体请求停止服务器，没有 `control.stop` 权限的密钥也无法执行该操作。
 2. **`CALAGOPUS_READ_ONLY`。** 从工具目录中移除三个可修改服务器状态的工具，模型也就看不到它们。
-3. **本地路径沙箱。** 在解析符号链接和 `..` 之后，上传、下载和日志快照工具只允许访问根目录范围内的路径。默认根目录是 MCP 进程的工作目录，也可以通过 `CALAGOPUS_LOCAL_ROOT` 指定。快照还会额外限制在工作目录内。被拒绝时，错误信息会说明允许访问哪些目录。
+3. **本地路径沙箱。** 在解析符号链接和 `..` 之后，上传、下载和日志快照工具只允许访问允许目录列表中的路径（由 `CALAGOPUS_ALLOW_DIR` 指定，为空时默认使用 MCP 进程的工作目录；设置 `CALAGOPUS_AUTO_ALLOW_CWD=true` 可始终包含工作目录，设置 `CALAGOPUS_ALLOW_ALL_DIR=true` 可允许所有本地目录）。安全白名单与相对路径解析完全解耦，相对路径始终以进程工作目录（`cwd`）为基准。被拒绝时，错误信息会说明允许访问哪些目录以及当前工作目录。
 
 前两层保护**远程服务器**。第三层保护**运行智能体的机器**，避免智能体受提示注入影响而把本地机密上传到服务器。上传和下载会实际移动数据，`kill` 也可能导致数据丢失。只为密钥授予你希望智能体拥有的权限。
 
@@ -67,11 +67,11 @@ git checkout main
 
 **控制台文本默认移除 ANSI 转义序列。** 面板的实时控制台保留服务端输出的颜色。`PanelClient::logs` 会在返回前移除 CSI、OSC 和字符集切换序列，这个辅助逻辑由项目直接实现，无需增加依赖。`PanelClient::logs_raw` 执行同样的请求但不做清理。两个日志工具都接受 `strip_ansi` 参数（默认 `true`），按取值选择对应调用：智能体读取文本时得到干净输出，而用于本地分析的快照可以在调用方要求时保留原始字节。
 
-**快照文件受两层路径约束。** `calagopus_server_snapshot_logs` 以进程工作目录为基准解析 `save_dir`，而不是沙箱根目录，因为这样项目里的 `rg logs/` 才能直接找到文件。解析后的路径在折叠 `.`、`..` 并解析符号链接后仍须位于该目录内，同时还要位于已配置的 `CALAGOPUS_LOCAL_ROOT` 内。路径中唯一来自面板的部分是服务器名，因此在生成文件名前会先将其缩减为单一安全路径片段。
+**快照与文件传输共用同一套本地路径沙箱。** `calagopus_server_snapshot_logs` 的 `save_dir` 支持传入绝对路径（推荐），传入相对路径时则以进程工作目录（`cwd`）为基准解析（默认 `logs`）。目录与最终文件路径在折叠 `.`、`..` 并解析符号链接后都必须位于允许操作的本地目录内，同时拒绝通过符号链接写入。路径中唯一来自面板的部分是服务器名，因此在生成文件名前会先将其缩减为单一安全路径片段。
 
 **上传支持续传。** 工具使用节点守护进程的可续传协议。先用 `HEAD` 获取当前偏移量，再通过分块 `PATCH` 上传，携带 `Upload-Offset`、`Upload-Length` 和 `Upload-Complete` 请求头。收到 `409` 后重新同步偏移量，收到 `401` 后刷新令牌。
 
-**沙箱默认使用进程工作目录。** 工作目录由客户端在启动 MCP 服务器时决定。客户端在项目目录中启动服务器时，上传和下载路径就会随项目切换。[使用指南](usage.zh.md#本地路径如何确定)记录了各客户端的行为，以及何时需要显式设置 `CALAGOPUS_LOCAL_ROOT`。项目曾考虑通过 `roots/list` 向客户端查询根目录。MCP 项目已在 [SEP-2577](https://modelcontextprotocol.io/seps/2577-deprecate-roots-sampling-and-logging) 中弃用 roots，并建议通过服务器配置传入路径，现有的 `CALAGOPUS_LOCAL_ROOT` 已支持这种做法。roots 仅提供参考信息，无法作为访问控制机制，在 2026-07-28 版协议的连接中也已移除。
+**安全白名单与相对路径基准彻底解耦。** `CALAGOPUS_ALLOW_DIR`（配合 `CALAGOPUS_AUTO_ALLOW_CWD` 和 `CALAGOPUS_ALLOW_ALL_DIR`）只回答“哪些目录允许访问”，进程工作目录（`cwd`）只回答“传入相对路径时从哪解析”。当 `CALAGOPUS_ALLOW_DIR` 未设置或为空时，会自动将进程 `cwd` 视为允许目录，从而在客户端于项目目录中启动服务器时让传输随项目切换。[使用指南](usage.zh.md#本地路径如何确定)记录了各客户端的行为，以及如何配置 `CALAGOPUS_ALLOW_DIR` 和 `CALAGOPUS_AUTO_ALLOW_CWD`。项目曾考虑通过 `roots/list` 向客户端查询根目录。MCP 项目已在 [SEP-2577](https://modelcontextprotocol.io/seps/2577-deprecate-roots-sampling-and-logging) 中弃用 roots，并建议通过服务器配置传入路径，现有的 `CALAGOPUS_ALLOW_DIR` 已支持这种做法。roots 仅提供参考信息，无法作为访问控制机制，在 2026-07-28 版协议的连接中也已移除。
 
 ## 仓库结构
 

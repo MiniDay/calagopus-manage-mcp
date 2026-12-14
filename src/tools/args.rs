@@ -123,7 +123,9 @@ pub struct SnapshotLogsArgs {
     /// Remove ANSI escape sequences (colours, cursor controls) from the captured text.
     /// Defaults to true; set to false to keep the console exactly as the server wrote it.
     pub strip_ansi: Option<bool>,
-    /// Subdirectory of the working directory to write into; must be relative and stay inside it. Defaults to `logs`.
+    /// Local directory to write the snapshot into. Absolute paths are recommended; relative
+    /// paths resolve against the process working directory (`cwd`). The resolved path must be
+    /// inside the allowed local directories. Defaults to `logs` (resolved against `cwd`).
     pub save_dir: Option<String>,
 }
 
@@ -147,12 +149,13 @@ pub struct DownloadArgs {
     pub server: Option<String>,
     /// Remote file or directory to download, e.g. `/plugins/config.yml` or `/world`.
     pub remote_path: String,
-    /// Local destination. For a remote directory this is the folder the tree is written
-    /// into. For a single file: a path that exists as a directory, ends with a separator,
-    /// or does not exist and has no file extension is treated as the destination folder and
-    /// the remote file name is kept; anything else is the exact target file path, with
-    /// missing parent folders created. Relative paths resolve inside the configured local
-    /// root. Defaults to the local root.
+    /// Local destination. Absolute paths are recommended; relative paths resolve against the
+    /// process working directory (`cwd`), and omitting `local_path` defaults to `.` (`cwd`).
+    /// The resolved path must be inside the allowed local directories. For a remote directory
+    /// this is the folder the tree is written into. For a single file: a path that exists as a
+    /// directory, ends with a separator, or does not exist and has no file extension is treated
+    /// as the destination folder and the remote file name is kept; anything else is the exact
+    /// target file path, with missing parent folders created.
     pub local_path: Option<String>,
     /// Overwrite local files that already exist. Defaults to false.
     pub overwrite: Option<bool>,
@@ -166,7 +169,9 @@ pub struct DownloadArgs {
 pub struct UploadArgs {
     /// Server to upload to.
     pub server: Option<String>,
-    /// Local file or directory to upload.
+    /// Local file or directory to upload. Absolute paths are recommended; relative paths
+    /// resolve against the process working directory (`cwd`). The resolved path must be inside
+    /// the allowed local directories.
     pub local_path: String,
     /// Remote destination directory. When uploading a directory its own name is appended,
     /// mirroring the local layout. Defaults to `/`.

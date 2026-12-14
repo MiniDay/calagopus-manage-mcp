@@ -466,12 +466,17 @@ def check_logs_and_tree(client, check, server_args, mock):
             snapshot_path and snapshot_path.is_file() and b"\x1b[" not in snapshot_path.read_bytes(),
             file_path,
         )
+        abs_dir = snapshot_path.parent / "abs" if snapshot_path else None
         raw = client.call_tool(
-            "server_snapshot_logs", lines=20, strip_ansi=False, save_dir="logs/raw", **server_args
+            "server_snapshot_logs",
+            lines=20,
+            strip_ansi=False,
+            save_dir=str(abs_dir) if abs_dir else "logs/raw",
+            **server_args,
         )
         raw_path = (raw.structured or {}).get("file_path")
         check(
-            "snapshot_logs keeps ANSI when strip_ansi is false",
+            "snapshot_logs accepts an absolute save_dir and keeps ANSI when strip_ansi is false",
             not raw.is_error and isinstance(raw_path, str) and Path(raw_path).is_file()
             and b"\x1b[" in Path(raw_path).read_bytes(),
             raw.text,
@@ -651,7 +656,7 @@ def main():
                 **os.environ,
                 "CALAGOPUS_URL": panel_url,
                 "CALAGOPUS_API_KEY": MOCK_KEY if mock else args.api_key,
-                "CALAGOPUS_LOCAL_ROOT": str(local_root),
+                "CALAGOPUS_ALLOW_DIR": str(local_root),
                 "CALAGOPUS_LOG": "warn",
                 "CALAGOPUS_READ_ONLY": "false" if mock else "true",
             }

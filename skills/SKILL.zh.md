@@ -11,7 +11,7 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 
 ## 从哪里开始
 
-- **遇到身份验证或权限错误，或不清楚密钥可以访问什么**时，调用 `mcp__calagopus__calagopus_panel_info`。此工具会验证 URL 和密钥，并报告账户、可见的服务器数量和本地文件根目录。
+- **遇到身份验证或权限错误，或不清楚密钥可以访问什么**时，调用 `mcp__calagopus__calagopus_panel_info`。此工具会验证 URL 和密钥，并报告账户、可见的服务器数量、允许操作的本地目录和进程工作目录。
 - **需要确定服务器名称**时，调用 `mcp__calagopus__calagopus_list_servers`。其余针对单台服务器的工具均接受 `server` 参数。
 - **其他情况**直接使用请求所需的工具。
 
@@ -39,7 +39,7 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 
 ### 日志太长，或需要多次检索
 
-改用快照，不必把整段日志放进对话。调用 `mcp__calagopus__calagopus_server_snapshot_logs` 并传入 `lines`，工具会把日志写入工作目录下的 `logs/<服务器名>-<时间戳>.log`（也可用相对路径 `save_dir` 指定子目录），并返回绝对路径 `file_path`。随后用本地工具检索该文件，例如 `rg -n "exception|OutOfMemory" "<file_path>"`，只引用找到的内容。`short_of_request: true` 表示面板缓冲区不足请求行数：采集是完整的，只是更短。终端颜色控制字符默认会被移除；只有转义序列本身是证据时，才传入 `strip_ansi: false`。
+改用快照，不必把整段日志放进对话。调用 `mcp__calagopus__calagopus_server_snapshot_logs` 并传入 `lines`，工具会把日志写入 `<save_dir>/<服务器名>-<时间戳>.log`（建议传入绝对路径 `save_dir`；相对路径及默认 `logs` 以进程工作目录为基准解析），并返回绝对路径 `file_path`。随后用本地工具检索该文件，例如 `rg -n "exception|OutOfMemory" "<file_path>"`，只引用找到的内容。`short_of_request: true` 表示面板缓冲区不足请求行数：采集是完整的，只是更短。终端颜色控制字符默认会被移除；只有转义序列本身是证据时，才传入 `strip_ansi: false`。
 
 ### 发送命令并查看输出
 
@@ -56,7 +56,7 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 1. 先调用 `mcp__calagopus__calagopus_server_download` 或 `mcp__calagopus__calagopus_server_upload`，并设置 **`dry_run: true`**。涉及两个以上的文件时，向用户展示返回的文件清单。
 2. 去掉 `dry_run`，用其余相同的参数再次调用。
 
-上传和下载默认都会跳过已有文件，逐文件报告中会注明。只有用户明确要求替换时才传入 `overwrite: true`。本地路径必须位于 `calagopus_panel_info` 报告的沙箱范围内。访问被拒绝时，错误会列出允许的目录。需要访问其他目录时，请让用户调整 `CALAGOPUS_LOCAL_ROOT`，并保持文件在其原位置。
+上传和下载默认都会跳过已有文件，逐文件报告中会注明。只有用户明确要求替换时才传入 `overwrite: true`。建议对 `local_path` 传入绝对路径（相对路径以进程工作目录为基准解析）。本地路径必须位于 `calagopus_panel_info` 报告的允许目录内。访问被拒绝时，错误会列出允许的目录。需要访问其他目录时，请让用户调整 `CALAGOPUS_ALLOW_DIR`（或开启 `CALAGOPUS_AUTO_ALLOW_CWD` / `CALAGOPUS_ALLOW_ALL_DIR`），并保持文件在其原位置。
 
 ## 解读结果
 
@@ -83,7 +83,7 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 | HTTP 409 `server is unavailable` | 服务器已暂停，或正在安装、迁移。需等到服务器恢复可用后才能执行操作。 |
 | HTTP 429 | 达到请求频率限制，稍后重试。 |
 | `could not reach the Calagopus panel` | 面板 URL 有误，或本机无法访问面板。 |
-| `outside the allowed area` | 路径超出本地沙箱范围，需要由用户调整 `CALAGOPUS_LOCAL_ROOT`。 |
+| `outside the allowed area` | 路径超出本地允许目录范围，请传入允许目录内的绝对路径，或由用户调整 `CALAGOPUS_ALLOW_DIR`（或设置 `CALAGOPUS_AUTO_ALLOW_CWD=true` / `CALAGOPUS_ALLOW_ALL_DIR=true`）。 |
 | ``no `server` was given`` | 未配置默认服务器，请传入 `server`。 |
 | 发送控制台命令时出现服务端错误 | 容器可能已停止（`offline`）。先检查状态并启动服务器，再重新发送命令。 |
 
@@ -93,5 +93,5 @@ description: 当用户希望通过 mcp__calagopus__* 工具操作 Calagopus 游�
 - **`CALAGOPUS_READ_ONLY` 可能已开启。** 开启时，工具目录中不会显示启停、控制台命令和上传工具。只读工具仍可使用。
 - **启停操作和上传会更改用户的服务器。** 按用户的请求执行启停操作或发送控制台命令。需要恢复运行时优先使用 `restart`。`kill` 可能丢失未保存的数据，涉及此操作时应向用户说明。
 - **传输会访问用户的磁盘。** 在沙箱内操作。较大的传输优先使用 `dry_run`，仅在用户要求覆盖时开启 `overwrite`。
-- **快照同样会写入文件。** `save_dir` 必须是工作目录内的相对路径，否则工具会拒绝。同名快照被覆盖是预期行为。
+- **快照同样会写入文件。** 建议传入允许目录内的绝对路径作为 `save_dir`（相对路径以进程 `cwd` 为基准解析），超出允许目录的路径会被拒绝。同名快照被覆盖是预期行为。
 - **回复中不得粘贴 API 密钥。** 使用“已配置的密钥”指代。

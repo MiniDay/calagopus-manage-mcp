@@ -31,10 +31,11 @@ Three independent layers, in decreasing order of importance:
 2. **`CALAGOPUS_READ_ONLY`** removes the three mutating tools from the catalogue entirely, so
    they do not even appear to the model.
 3. **The local path sandbox.** After resolving symlinks and `..`, upload, download and log
-   snapshot tools only access paths within the allowed roots. The MCP process's working directory
-   is the default root, and `CALAGOPUS_LOCAL_ROOT` can specify other directories. A snapshot is
-   further confined to the working directory itself. A refusal explains which directories are
-   allowed.
+   snapshot tools only access paths within the allowed directories (`CALAGOPUS_ALLOW_DIR`,
+   defaulting to the MCP process's working directory when empty; `CALAGOPUS_AUTO_ALLOW_CWD=true`
+   always includes `cwd`, and `CALAGOPUS_ALLOW_ALL_DIR=true` allows any directory). The allowlist
+   is completely decoupled from relative path resolution, which always uses the process `cwd`. A
+   refusal explains which directories are allowed and what `cwd` is.
 
 Layers 1 and 2 protect the **remote server**; layer 3 is the only one that protects the
 **machine the agent runs on**, against a prompt-injected agent uploading local secrets to the
@@ -103,26 +104,29 @@ is the same request without that step. Both log tools take `strip_ansi` (default
 the matching call, so an agent reading text gets clean output while a snapshot for local
 analysis can keep the exact bytes when the caller asks for them.
 
-**Snapshots are confined twice.** `calagopus_server_snapshot_logs` resolves `save_dir` against
-the process working directory — not the sandbox root — because `rg logs/` in the project is the
-whole point. The resolved path must stay inside that directory after `.`/`..` collapse and
-symlink resolution, and must also be inside the configured `CALAGOPUS_LOCAL_ROOT`. The server
-name is the only panel-supplied part of the path, so it is reduced to a single safe component
-before the file name is built.
+**Snapshots use the same local sandbox as transfers.** `calagopus_server_snapshot_logs`
+accepts an absolute `save_dir` (recommended) or a relative one resolved against the process
+working directory (`cwd`, default `logs`). Both the directory and the final file path must stay
+inside the configured allowed directories after `.`/`..` collapse and symlink resolution, and
+writing through a symlink is refused. The server name is the only panel-supplied part of the
+path, so it is reduced to a single safe component before the file name is built.
 
 **Uploads resume.** They use the daemon's resumable protocol (`HEAD` for the current offset,
 then chunked `PATCH` with `Upload-Offset` / `Upload-Length` / `Upload-Complete`), including
 offset resynchronisation after a `409` and token refresh after a `401`.
 
-**The sandbox defaults to the process working directory.** The MCP client determines that
-directory when it starts the server. This lets transfers follow the active project when the
-client launches the server in the project directory. The [usage guide](usage.md#where-local-paths-come-from)
-describes each client's behavior and when to set `CALAGOPUS_LOCAL_ROOT`. The
-obvious protocol-level fix — asking the client for its `roots/list` — was **not** adopted:
-the MCP project deprecated roots in
+**The allowlist and relative path base are decoupled.** `CALAGOPUS_ALLOW_DIR` (together with
+`CALAGOPUS_AUTO_ALLOW_CWD` and `CALAGOPUS_ALLOW_ALL_DIR`) only controls which local directories
+may be accessed, whereas the process working directory (`cwd`) only controls where relative
+paths resolve from. When `CALAGOPUS_ALLOW_DIR` is unset or empty, `cwd` is automatically
+treated as the allowed directory so transfers follow the active project when the client launches
+the server in the project directory. The [usage guide](usage.md#where-local-paths-come-from)
+describes each client's behavior and how to configure `CALAGOPUS_ALLOW_DIR` and
+`CALAGOPUS_AUTO_ALLOW_CWD`. The obvious protocol-level fix — asking the client for its
+`roots/list` — was **not** adopted: the MCP project deprecated roots in
 [SEP-2577](https://modelcontextprotocol.io/seps/2577-deprecate-roots-sampling-and-logging) and
 its migration guidance is to pass paths through server configuration instead, which is what
-`CALAGOPUS_LOCAL_ROOT` already is. Roots are also advisory rather than an access-control
+`CALAGOPUS_ALLOW_DIR` already is. Roots are also advisory rather than an access-control
 mechanism, and do not exist on a 2026-07-28-era connection.
 
 ## Repository layout
