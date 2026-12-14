@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListServersArgs {
+    /// Request the separate admin list of other servers. Requires admin servers.read.
+    #[serde(default)]
+    pub other: bool,
     /// Optional search term matched against server name, UUID and owner.
     pub search: Option<String>,
     /// Page number, 1-based. Defaults to 1.

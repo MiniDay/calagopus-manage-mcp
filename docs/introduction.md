@@ -53,7 +53,7 @@ read-back, and a download → upload → re-download round trip verified by SHA-
 | --- | --- |
 | Auth | `Authorization: Bearer <key>` on `/api/client/…` |
 | Account | `GET /api/client/account` |
-| Servers | `GET /api/client/servers?search=&page=&per_page=` |
+| Servers | `GET /api/client/servers?search=&page=&per_page=&other=false` |
 | One server | `GET /api/client/servers/{server}` |
 | Live usage | `GET /api/client/servers/{server}/resources` |
 | Power | `POST /api/client/servers/{server}/power` `{action}` |

@@ -191,7 +191,7 @@ fn env_u64(name: &str, default: u64) -> u64 {
 /// Resolve the effective allowed local directories from `CALAGOPUS_ALLOW_DIR`,
 /// `CALAGOPUS_AUTO_ALLOW_CWD`, and the process working directory `cwd`.
 ///
-/// - When `CALAGOPUS_ALLOW_DIR` is unset or yields no paths, `cwd` is used automatically.
+/// - When `CALAGOPUS_ALLOW_DIR` is unset or blank, `cwd` is used automatically.
 /// - When `CALAGOPUS_AUTO_ALLOW_CWD` is true, `cwd` is always included regardless of whether
 ///   `CALAGOPUS_ALLOW_DIR` is empty.
 fn resolve_allow_dirs(
@@ -200,11 +200,17 @@ fn resolve_allow_dirs(
     cwd: &Path,
     home: Option<&Path>,
 ) -> Result<Vec<PathBuf>, String> {
-    let mut dirs = match raw_allow_dir {
-        Some(value) => parse_allow_dirs(value, home)?,
-        None => Vec::new(),
+    let Some(value) = raw_allow_dir.filter(|value| !value.trim().is_empty()) else {
+        return Ok(vec![cwd.to_path_buf()]);
     };
-    if dirs.is_empty() || auto_allow_cwd {
+    let mut dirs = parse_allow_dirs(value, home)?;
+    if dirs.is_empty() {
+        return Err(
+            "CALAGOPUS_ALLOW_DIR contains only separators and whitespace. Specify at least one directory or leave it blank to use the working directory."
+                .to_string(),
+        );
+    }
+    if auto_allow_cwd {
         dirs.push(cwd.to_path_buf());
     }
     Ok(dirs)
@@ -342,6 +348,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_separator_only_allow_dirs_before_adding_cwd() {
+        for value in [";", ";;;", "  ; ; "] {
+            for auto in [false, true] {
+                let err =
+                    resolve_allow_dirs(Some(value), auto, Path::new("/work"), None).unwrap_err();
+                assert!(err.contains("CALAGOPUS_ALLOW_DIR"), "{err}");
+            }
+        }
+    }
+
+    #[test]
     fn resolves_allow_dirs_with_cwd_and_auto_allow_cwd() {
         let cwd = Path::new("/work/project");
 
@@ -350,10 +367,12 @@ mod tests {
             resolve_allow_dirs(None, false, cwd, None).unwrap(),
             vec![PathBuf::from("/work/project")]
         );
-        assert_eq!(
-            resolve_allow_dirs(Some("  ; ; "), false, cwd, None).unwrap(),
-            vec![PathBuf::from("/work/project")]
-        );
+        for blank in ["", "   "] {
+            assert_eq!(
+                resolve_allow_dirs(Some(blank), false, cwd, None).unwrap(),
+                vec![cwd.to_path_buf()]
+            );
+        }
 
         // Non-empty CALAGOPUS_ALLOW_DIR with auto_allow_cwd=false does not add cwd.
         assert_eq!(

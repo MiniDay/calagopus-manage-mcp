@@ -12,14 +12,27 @@ use super::ansi::strip_ansi;
 use super::{PanelClient, map_status, transport_error};
 
 impl PanelClient {
-    /// List servers visible to the key.
+    /// List owned and shared servers.
     pub async fn list_servers(
         &self,
         search: Option<&str>,
         page: i64,
         per_page: i64,
     ) -> Result<Pagination<Server>> {
+        self.list_servers_with_other(search, page, per_page, false)
+            .await
+    }
+
+    /// Fetch one page from the default list or the separate administrator list.
+    pub async fn list_servers_with_other(
+        &self,
+        search: Option<&str>,
+        page: i64,
+        per_page: i64,
+        other: bool,
+    ) -> Result<Pagination<Server>> {
         let mut request = self.request(Method::GET, "/servers").query(&[
+            ("other", other.to_string()),
             ("page", page.to_string()),
             ("per_page", per_page.to_string()),
         ]);

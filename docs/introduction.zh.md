@@ -34,7 +34,7 @@ MCP 客户端将其作为子进程启动，通过 **stdio** 的 stdin 和 stdout
 | --- | --- |
 | 身份验证 | 在 `/api/client/…` 的请求中添加 `Authorization: Bearer <key>` |
 | 账户 | `GET /api/client/account` |
-| 服务器列表 | `GET /api/client/servers?search=&page=&per_page=` |
+| 服务器列表 | `GET /api/client/servers?search=&page=&per_page=&other=false` |
 | 单台服务器 | `GET /api/client/servers/{server}` |
 | 实时资源用量 | `GET /api/client/servers/{server}/resources` |
 | 启停操作 | `POST /api/client/servers/{server}/power` `{action}` |

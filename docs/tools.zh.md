@@ -23,14 +23,17 @@
 
 检查已配置的面板，并报告密钥可以访问的范围。无需参数。
 
-返回 `panel_url`、`api_key_hint`、`account`、`server_count`、`allowed_dirs`、`cwd`、`read_only` 和 `default_server`。
+返回 `panel_url`、`api_key_hint`、`account`、`server_count`、`allowed_dirs`、`allow_all_dir`、`cwd`、`read_only` 和 `default_server`。
+
+`allowed_dirs` 是去重后的绝对目录路径字符串数组。当 `allow_all_dir` 为 `true` 时，目录访问不受白名单限制，`allowed_dirs` 返回空数组 `[]`。
 
 ## `calagopus_list_servers`
 
-列出此 API 密钥可访问的服务器。
+默认列出自有和共享服务器。`panel_info` 的 `server_count` 和名称查找使用默认列表。查询管理员列表后，请用返回的 UUID 指定目标服务器，避免同名误选。
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
+| `other` | `false` | 设为 `true` 单独查询管理员可见的其他服务器，需要管理员级 `servers.read` 权限。搜索和分页仅针对本次查询的列表。 |
 | `search` | — | 按服务器名称、UUID、短 ID 和所有者匹配。 |
 | `page` | `1` | 页码，从 1 开始。 |
 | `per_page` | `50` | 每页的服务器数量，最多 100 台。 |

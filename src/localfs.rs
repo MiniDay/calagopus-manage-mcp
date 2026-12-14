@@ -77,6 +77,17 @@ impl LocalSandbox {
         })
     }
 
+    /// Effective canonical directories, empty when access is unrestricted.
+    #[must_use]
+    pub fn allowed_dirs(&self) -> &[PathBuf] {
+        &self.allow_dirs
+    }
+
+    #[must_use]
+    pub fn allow_all_dir(&self) -> bool {
+        self.allow_all_dir
+    }
+
     /// Human-readable description of which local directories are allowed.
     #[must_use]
     pub fn describe(&self) -> String {

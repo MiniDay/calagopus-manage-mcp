@@ -212,6 +212,7 @@ async fn account(State(state): State<Arc<MockState>>, headers: HeaderMap, uri: U
 
 #[derive(Deserialize)]
 struct ListServersQuery {
+    other: bool,
     search: Option<String>,
     page: Option<i64>,
     per_page: Option<i64>,
@@ -234,7 +235,13 @@ async fn list_servers(
         );
     }
 
-    let server = server_json();
+    let mut server = server_json();
+    if query.other {
+        server["name"] = json!("Admin-only server");
+        server["uuid"] = json!("11223344-0000-4000-8000-000000000000");
+        server["uuid_short"] = json!("11223344");
+        server["is_owner"] = json!(false);
+    }
     let matches: Vec<Value> = std::iter::once(server)
         .filter(|server| match &query.search {
             Some(term) => {

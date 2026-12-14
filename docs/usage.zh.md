@@ -100,11 +100,12 @@
 
 **所有涉及本地路径的工具调用都建议传入绝对路径。** 如果传入相对路径（或下载省略 `local_path` 默认 `.`，快照省略 `save_dir` 默认 `logs`），始终以进程工作目录（`cwd`）为基准解析，不会以 `CALAGOPUS_ALLOW_DIR` 的第一项为基准。
 
+- 如果 `CALAGOPUS_ALLOW_DIR` 只包含分号和可选的空白字符（如 ` ; ; `），服务器将拒绝启动。请至少填写一个目录，或留空以使用工作目录。
 - **`CALAGOPUS_ALLOW_DIR` 未设置或为空时**，会自动将进程工作目录（`cwd`）视为允许目录。如果希望操作随项目切换，且客户端会在项目目录中启动 MCP 服务器，保持留空即可。
 - **设置了 `CALAGOPUS_ALLOW_DIR` 时**，默认仅允许访问列表中的目录；如果同时希望允许访问进程工作目录，设置 `CALAGOPUS_AUTO_ALLOW_CWD=true` 即可。
 - **设置 `CALAGOPUS_ALLOW_ALL_DIR=true` 时**，允许操作任何本地目录。
 
-`calagopus_server_download`、`calagopus_server_upload` 和 `calagopus_server_snapshot_logs` 均遵循这套统一规则。调用 `calagopus_panel_info` 并查看 `allowed_dirs` 和 `cwd`，即可确认当前生效的允许目录和工作目录。
+`calagopus_server_download`、`calagopus_server_upload` 和 `calagopus_server_snapshot_logs` 均遵循这套统一规则。调用 `calagopus_panel_info` 并查看 `allowed_dirs`、`allow_all_dir` 和 `cwd`，即可确认当前生效的允许目录和工作目录。
 
 MCP 规范在定义 stdio 传输时只规定客户端将 MCP 服务器作为子进程启动。工作目录、环境变量和客户端保留的实例数量均由客户端决定。因此，默认根目录取决于客户端从哪个目录启动进程。
 

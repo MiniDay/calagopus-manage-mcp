@@ -9,16 +9,38 @@ use common::*;
 use calagopus_manage_mcp::tools::{ListServersArgs, ServerArgs};
 
 #[tokio::test]
+async fn other_servers_use_one_separate_filtered_request() {
+    let harness = Harness::start(&[], &["/"]).await;
+    for (search, expected) in [("Admin-only", 1), (SERVER_NAME, 0)] {
+        let result = harness
+            .server
+            .list_servers(parameters(ListServersArgs {
+                other: true,
+                search: Some(search.into()),
+                page: Some(1),
+                per_page: Some(7),
+            }))
+            .await
+            .unwrap();
+        assert_ok(&result);
+        let info = structured_of(&result);
+        assert_eq!(info["total"], expected);
+        assert_eq!(info["per_page"], 7);
+        if expected == 1 {
+            assert_eq!(info["servers"][0]["is_owner"], false);
+            assert_eq!(info["servers"][0]["name"], "Admin-only server");
+        }
+    }
+    assert_eq!(harness.state.calls.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn lists_servers_and_resolves_them_by_name() {
     let harness = Harness::start(&[], &["/"]).await;
 
     let result = harness
         .server
-        .list_servers(parameters(ListServersArgs {
-            search: None,
-            page: None,
-            per_page: None,
-        }))
+        .list_servers(parameters(serde_json::from_str("{}").unwrap()))
         .await
         .unwrap();
     assert_ok(&result);

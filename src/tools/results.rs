@@ -16,8 +16,10 @@ pub struct PanelInfoOut {
     pub account: Account,
     /// Number of servers visible to the key.
     pub server_count: i64,
-    /// Local directories this server may read and write (security allowlist).
-    pub allowed_dirs: String,
+    /// Effective local directory allowlist, empty when access is unrestricted.
+    pub allowed_dirs: Vec<String>,
+    /// Whether the local directory allowlist is disabled.
+    pub allow_all_dir: bool,
     /// Process working directory, used as the base for resolving relative local paths.
     pub cwd: String,
     /// Whether write tools are disabled.

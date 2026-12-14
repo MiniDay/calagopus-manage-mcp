@@ -27,12 +27,8 @@ async fn panel_info_reports_the_account_and_key() {
     let structured = structured_of(&result);
     assert_eq!(structured["account"]["username"], "testuser");
     assert_eq!(structured["server_count"], 1);
-    assert!(
-        structured["allowed_dirs"]
-            .as_str()
-            .is_some_and(|dirs| !dirs.is_empty()),
-        "panel_info should report allowed_dirs"
-    );
+    assert_eq!(structured["allowed_dirs"], json!([structured["cwd"]]));
+    assert_eq!(structured["allow_all_dir"], false);
     assert!(
         structured["cwd"]
             .as_str()
@@ -46,6 +42,32 @@ async fn panel_info_reports_the_account_and_key() {
             .starts_with("c7sp_tes"),
         "the key hint must not leak the whole key"
     );
+}
+
+#[tokio::test]
+async fn panel_info_reports_effective_directories_and_unrestricted_access() {
+    for unrestricted in [false, true] {
+        let state = MockState::new(&[], &["/"]);
+        let base = serve(Arc::clone(&state)).await;
+        let root = scratch_dir("panel-dirs");
+        let mut config = test_config(&base, root.clone(), false, None);
+        config
+            .allow_dirs
+            .extend([root.join("nested"), root.clone()]);
+        config.allow_all_dir = unrestricted;
+        let harness = Harness::with_config(state, config);
+        let result = harness.server.panel_info().await.unwrap();
+        assert_ok(&result);
+        let info = structured_of(&result);
+        assert_eq!(info["allow_all_dir"], unrestricted);
+        if unrestricted {
+            assert_eq!(info["allowed_dirs"], json!([]));
+            assert!(text_of(&result).contains("unrestricted"));
+        } else {
+            let cwd = std::path::Path::new(info["cwd"].as_str().unwrap());
+            assert_eq!(info["allowed_dirs"], json!([cwd, cwd.join("nested")]));
+        }
+    }
 }
 
 #[tokio::test]

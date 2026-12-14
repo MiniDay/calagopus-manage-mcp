@@ -26,15 +26,18 @@ data as structured content; the fields listed below are the structured ones.
 
 Checks the configured panel and reports what the key can reach. No parameters.
 
-Returns `panel_url`, `api_key_hint`, `account`, `server_count`, `allowed_dirs`, `cwd`,
+Returns `panel_url`, `api_key_hint`, `account`, `server_count`, `allowed_dirs`, `allow_all_dir`, `cwd`,
 `read_only`, `default_server`.
+
+`allowed_dirs` is an array of unique absolute directory paths. When `allow_all_dir` is `true`, local directory access is unrestricted and `allowed_dirs` is `[]`.
 
 ## `calagopus_list_servers`
 
-Lists the servers this API key can access.
+Lists owned and shared servers by default. The `panel_info` count and name lookup use the default list. For servers found via `other=true`, pass the returned UUID to subsequent tools to avoid name collisions.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
+| `other` | `false` | Set to `true` to query the separate admin list of other servers. Requires admin `servers.read`. Search and pagination apply only to the requested list. |
 | `search` | – | Matched against server name, UUID, short id and owner. |
 | `page` | `1` | Page number, 1-based. |
 | `per_page` | `50` | Servers per page, maximum 100. |

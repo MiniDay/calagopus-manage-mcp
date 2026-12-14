@@ -28,6 +28,8 @@ one to show back in your reply. An ambiguous name fails with the candidates list
 one from that error rather than guessing. `CALAGOPUS_DEFAULT_SERVER` may already be set, in
 which case `server` can be omitted.
 
+The default list covers owned and shared servers. When the task requires admin access to other servers, call `calagopus_list_servers` separately with `other: true`. Use the returned full UUID for subsequent calls because name lookup searches only the default list.
+
 ## Recipes
 
 ### Is it up? What is happening?

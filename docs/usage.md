@@ -110,6 +110,7 @@ pass a relative path (or omit `local_path` on download, which defaults to `.`, o
 `save_dir` on snapshot, which defaults to `logs`), it always resolves against the process
 working directory (`cwd`) — never against the first entry of `CALAGOPUS_ALLOW_DIR`.
 
+* If `CALAGOPUS_ALLOW_DIR` contains only semicolons and optional whitespace (such as ` ; ; `), the server refuses to start. Specify at least one directory or leave the value blank to use the working directory.
 * **When `CALAGOPUS_ALLOW_DIR` is unset or empty**, `cwd` is automatically treated as the
   allowed directory. Leave it unset if you want local operations to follow your project and
   your client starts the MCP server in that project directory.
@@ -120,7 +121,7 @@ working directory (`cwd`) — never against the first entry of `CALAGOPUS_ALLOW_
 
 All three local-file tools (`calagopus_server_download`, `calagopus_server_upload`, and
 `calagopus_server_snapshot_logs`) follow these exact same rules. Call `calagopus_panel_info`
-and check `allowed_dirs` and `cwd` to see the active allowlist and working directory.
+and check `allowed_dirs`, `allow_all_dir` and `cwd` to see the active allowlist and working directory.
 
 For stdio, the MCP client launches the server as a subprocess. Each client determines the
 working directory, environment, and number of server instances.

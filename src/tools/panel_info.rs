@@ -40,7 +40,13 @@ impl CalagopusServer {
             api_key_hint: self.config.key_hint(),
             account: account.clone(),
             server_count: servers,
-            allowed_dirs: self.sandbox.describe(),
+            allowed_dirs: self
+                .sandbox
+                .allowed_dirs()
+                .iter()
+                .map(|dir| dir.display().to_string())
+                .collect(),
+            allow_all_dir: self.sandbox.allow_all_dir(),
             cwd: self.sandbox.cwd().display().to_string(),
             read_only: self.config.read_only,
             default_server: self.config.default_server.clone(),
@@ -71,7 +77,7 @@ impl CalagopusServer {
                 servers.to_string()
             }
         ));
-        text.push_str(&format!("Allowed dirs: {}\n", out.allowed_dirs));
+        text.push_str(&format!("Allowed dirs: {}\n", self.sandbox.describe()));
         text.push_str(&format!("Working dir:  {}\n", out.cwd));
         text.push_str(&format!(
             "Write ops:  {}\n",
@@ -91,9 +97,9 @@ impl CalagopusServer {
     /// List the servers this API key can see.
     #[tool(
         name = "calagopus_list_servers",
-        description = "List the game servers this API key can access, optionally filtered by a search term \
-                       matched against name, UUID and owner. Use it to discover the exact name or UUID that \
-                       every other calagopus_* tool accepts as its `server` argument."
+        description = "List owned and shared servers by default. Set other=true for a separate admin \
+                       query of other servers. Use their UUID as `server` in subsequent calls because \
+                       name lookup only searches the default list."
     )]
     pub async fn list_servers(
         &self,
@@ -104,7 +110,7 @@ impl CalagopusServer {
 
         let servers = match self
             .client
-            .list_servers(args.search.as_deref(), page, per_page)
+            .list_servers_with_other(args.search.as_deref(), page, per_page, args.other)
             .await
         {
             Ok(servers) => servers,
