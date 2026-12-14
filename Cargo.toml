@@ -1,6 +1,6 @@
 [package]
 name = "calagopus-manage-mcp"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Local stdio MCP server for Calagopus game server panels: power control, console commands, status, logs, file browsing and file transfer"

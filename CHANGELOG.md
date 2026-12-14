@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/MiniDay/calagopus-manage-mcp/compare/v1.0.0...v1.1.0) (2026-12-14)
+
+
+### Features
+
+* 支持管理员查询其他服务器并改进本地目录白名单信息 ([dc472c4](https://github.com/MiniDay/calagopus-manage-mcp/commit/dc472c476f9b63a61628453eac6a9a5d3be6dd8c))
+
 ## 1.0.0 (2026-12-12)
 
 
